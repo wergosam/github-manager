@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=GitHub Manager
+GenericName=Git-Repository-Verwaltung
+Comment=GitHub- und lokale Git-Repositories ohne Terminal verwalten
+Comment[en]=Manage GitHub and local Git repositories without a terminal
+Exec=github-manager
+Icon=github-manager
+Terminal=false
+Categories=Development;RevisionControl;Qt;
+Keywords=git;github;repository;commit;push;pull;
+StartupWMClass=github-manager

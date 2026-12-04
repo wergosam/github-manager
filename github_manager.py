@@ -144,7 +144,7 @@ from PyQt6.QtWidgets import (
     QScrollArea, QTabWidget, QStackedWidget, QComboBox, QStyle
 )
 from PyQt6.QtCore import Qt, QEvent, QThread, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction, QActionGroup
+from PyQt6.QtGui import QAction, QActionGroup, QIcon
 from github import Github, Auth
 from github.Repository import Repository
 import git
@@ -5041,6 +5041,11 @@ class MainWindow(QMainWindow):
 # ----------------------------------------------------------------------
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    app.setApplicationName("github-manager")
+    app.setDesktopFileName("github-manager")
+    _icon_fallback = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                  "github-manager.svg")
+    app.setWindowIcon(QIcon.fromTheme("github-manager", QIcon(_icon_fallback)))
     window = MainWindow()
     window.show()
     sys.exit(app.exec())

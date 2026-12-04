@@ -1,6 +1,6 @@
-# Maintainer: Jürg Rechsteiner <wergosam@gmail.com>
+# Maintainer: Jürg Rechsteiner <info@computer-experte.ch>
 pkgname=github-manager
-pkgver=1.0.10
+pkgver=1.0.11
 pkgrel=1
 pkgdesc="PyQt6-Desktop-Tool zur Verwaltung von GitHub- und lokalen Git-Repositories ohne Terminal"
 arch=('any')
@@ -19,6 +19,9 @@ package() {
     # eigenes Verzeichnis unter /usr/share plus ein duenner Wrapper.
     install -Dm644 github_manager.py "$pkgdir/usr/share/$pkgname/github_manager.py"
     install -Dm644 translations.py "$pkgdir/usr/share/$pkgname/translations.py"
+    install -Dm644 github-manager.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$pkgname.svg"
+    install -Dm644 github-manager.svg "$pkgdir/usr/share/$pkgname/github-manager.svg"
+    install -Dm644 github-manager.desktop "$pkgdir/usr/share/applications/$pkgname.desktop"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 
     install -d "$pkgdir/usr/bin"
