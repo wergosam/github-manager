@@ -1,6 +1,6 @@
 # Maintainer: Jürg Rechsteiner <info@computer-experte.ch>
 pkgname=github-manager
-pkgver=1.0.11
+pkgver=1.0.12
 pkgrel=1
 pkgdesc="PyQt6-Desktop-Tool zur Verwaltung von GitHub- und lokalen Git-Repositories ohne Terminal"
 arch=('any')
