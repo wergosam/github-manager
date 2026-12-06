@@ -20,8 +20,11 @@ import re
 import fnmatch
 import shutil
 import traceback
+import urllib.parse
+import urllib.request
 
 from translations import tr, AVAILABLE_LANGUAGES, get_current_language, set_language
+from version import __version__
 
 # ----------------------------------------------------------------------
 # 1. Abhängigkeiten prüfen und ggf. installieren
@@ -1621,8 +1624,8 @@ class UpdateAssistantDialog(QDialog):
         """Sucht Ordner mit PKGBUILD und einem origin auf aur.archlinux.org."""
         mw = self.main_window
         bases = []
-        for b in (mw.aur_default_folder, mw.default_folder):
-            if b and os.path.isdir(b):
+        for b in (mw.get_aur_base_folder(), mw.aur_default_folder, mw.default_folder):
+            if b and os.path.isdir(b) and b not in bases:
                 bases.append(b)
         if mw.aur_default_folder and os.path.isdir(mw.aur_default_folder):
             parent = os.path.dirname(mw.aur_default_folder)
@@ -2077,6 +2080,566 @@ class UpdateAssistantDialog(QDialog):
         return label
 
 
+# ----------------------------------------------------------------------
+# Assistent "Neues Projekt": neues GitHub-Repository und/oder neues
+# AUR-Paket anlegen
+# ----------------------------------------------------------------------
+NEWPROJ_NAME_RE = re.compile(r'^[A-Za-z0-9._-]+$')
+
+
+def _mask_secret(text, secret):
+    """Ersetzt ein Geheimnis (z.B. den Token in einer Remote-URL) in einem
+    Fehlertext, damit es nie in einem Dialog landet."""
+    return text.replace(secret, "***") if secret else text
+
+
+def _init_repo_with_branch(folder, branch):
+    """Initialisiert ein Git-Repository mit festem Start-Branch. Nutzt
+    'git init --initial-branch' und fällt bei älteren Git-Versionen auf
+    'symbolic-ref' zurück."""
+    try:
+        return Repo.init(folder, initial_branch=branch)
+    except Exception:
+        repo = Repo.init(folder)
+        repo.git.symbolic_ref("HEAD", f"refs/heads/{branch}")
+        return repo
+
+
+class NewProjectAssistantDialog(QDialog):
+    """Geführter Assistent zum Anlegen eines neuen Projekts.
+
+    mode = "both":   Schritt 1 neues GitHub-Repository, Schritt 2 neues
+                     AUR-Paket (Felder werden aus Schritt 1 vorbelegt).
+    mode = "github": nur das neue GitHub-Repository.
+    mode = "aur":    nur das neue AUR-Paket.
+
+    Jeder Schritt legt erst nach Klick auf seinen Erstellen-Button etwas an
+    und kann nicht doppelt ausgeführt werden. Der Dialog ist modal;
+    während ein Hintergrund-Task läuft, lässt er sich nicht schliessen
+    (sonst würde der QThread zu früh zerstört)."""
+
+    def __init__(self, main_window, mode="both"):
+        super().__init__(main_window)
+        self.main_window = main_window
+        self.mode = mode
+        self.setModal(True)
+        self.resize(580, 560)
+        self.setWindowTitle(tr({
+            "both": "newproj_title_both",
+            "github": "newproj_title_github",
+            "aur": "newproj_title_aur",
+        }[mode]))
+
+        self._steps = {"both": ["github", "aur"], "github": ["github"], "aur": ["aur"]}[mode]
+        self._pos = 0
+        self._done = set()
+        self._busy = False
+        self._workers = []
+        self._gh_result = None
+        self._aur_result = None
+        self._aur_prefilled = False
+
+        outer = QVBoxLayout(self)
+        self.progress_label = QLabel()
+        self.progress_label.setWordWrap(True)
+        self.progress_label.setStyleSheet("font-weight: bold;")
+        outer.addWidget(self.progress_label)
+
+        self.stack = QStackedWidget()
+        outer.addWidget(self.stack, 1)
+        self.pages = {}
+        if "github" in self._steps:
+            self.pages["github"] = self._build_github_page()
+            self.stack.addWidget(self.pages["github"])
+        if "aur" in self._steps:
+            self.pages["aur"] = self._build_aur_page()
+            self.stack.addWidget(self.pages["aur"])
+
+        nav = QHBoxLayout()
+        self.back_btn = QPushButton(tr("wizard_btn_back"))
+        self.back_btn.clicked.connect(self._on_back)
+        nav.addWidget(self.back_btn)
+        nav.addStretch(1)
+        self.close_btn = QPushButton(tr("wizard_btn_close"))
+        self.close_btn.clicked.connect(self.reject)
+        nav.addWidget(self.close_btn)
+        self.next_btn = QPushButton(tr("wizard_btn_next"))
+        self.next_btn.clicked.connect(self._on_next)
+        nav.addWidget(self.next_btn)
+        outer.addLayout(nav)
+
+        if mode == "aur":
+            self._prefill_aur_from_selection()
+        self._show_step(0)
+
+    # ------------------------------------------------------------------
+    # Seiten
+    # ------------------------------------------------------------------
+    def _location_row(self, start_path):
+        row = QHBoxLayout()
+        edit = QLineEdit(start_path)
+        edit.setReadOnly(True)
+        row.addWidget(edit, 1)
+        btn = QPushButton(tr("newproj_browse_btn"))
+        btn.clicked.connect(lambda: self._browse(edit))
+        row.addWidget(btn)
+        return row, edit, btn
+
+    def _ensure_location(self, location):
+        """Legt den vorausgewählten Speicherort bei Bedarf an (der Vorschlag
+        ~/GitHub bzw. ~/AUR existiert beim ersten Mal womöglich noch nicht)."""
+        if not location:
+            QMessageBox.warning(self, tr("msg_error_title"), tr("newproj_location_missing"))
+            return False
+        try:
+            os.makedirs(location, exist_ok=True)
+        except OSError:
+            QMessageBox.warning(self, tr("msg_error_title"),
+                                tr("newproj_location_error", location=location))
+            return False
+        return True
+
+    def _browse(self, edit):
+        start = edit.text() or os.path.expanduser("~")
+        folder = QFileDialog.getExistingDirectory(
+            self, tr("newproj_browse_title"), start, QFileDialog.Option.ShowDirsOnly
+        )
+        if folder:
+            edit.setText(folder)
+
+    def _build_github_page(self):
+        mw = self.main_window
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        intro = QLabel(tr("newproj_gh_intro"))
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+
+        form = QFormLayout()
+        self.gh_name_edit = QLineEdit()
+        self.gh_name_edit.setPlaceholderText(tr("dlg_newrepo_name_placeholder"))
+        form.addRow(tr("dlg_newrepo_name_label"), self.gh_name_edit)
+        self.gh_desc_edit = QLineEdit()
+        self.gh_desc_edit.setPlaceholderText(tr("dlg_newrepo_desc_placeholder"))
+        form.addRow(tr("dlg_newrepo_desc_label"), self.gh_desc_edit)
+        self.gh_private_check = QCheckBox(tr("dlg_newrepo_private_checkbox"))
+        form.addRow(tr("dlg_newrepo_visibility_label"), self.gh_private_check)
+
+        self.gh_local_check = QCheckBox(tr("newproj_gh_local_checkbox"))
+        self.gh_local_check.setChecked(True)
+        form.addRow("", self.gh_local_check)
+
+        start = getattr(mw, "default_folder", None) or os.path.expanduser("~")
+        row, self.gh_location_edit, self.gh_browse_btn = self._location_row(start)
+        form.addRow(tr("newproj_location_label"), row)
+
+        self.gh_readme_check = QCheckBox(tr("newproj_gh_readme_checkbox"))
+        self.gh_readme_check.setChecked(True)
+        form.addRow("", self.gh_readme_check)
+
+        def toggle_local(on):
+            self.gh_location_edit.setEnabled(on)
+            self.gh_browse_btn.setEnabled(on)
+            self.gh_readme_check.setEnabled(on)
+        self.gh_local_check.toggled.connect(toggle_local)
+        lay.addLayout(form)
+
+        self.gh_create_btn = QPushButton(tr("newproj_gh_create_btn"))
+        self.gh_create_btn.clicked.connect(self._on_create_github)
+        lay.addWidget(self.gh_create_btn)
+
+        self.gh_status = QLabel()
+        self.gh_status.setWordWrap(True)
+        self.gh_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(self.gh_status)
+        lay.addStretch(1)
+        return page
+
+    def _build_aur_page(self):
+        mw = self.main_window
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        intro = QLabel(tr("newproj_aur_intro"))
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+
+        form = QFormLayout()
+        self.aur_pkgname_edit = QLineEdit()
+        self.aur_pkgname_edit.setPlaceholderText(tr("dlg_newaur_pkgname_placeholder"))
+        form.addRow(tr("dlg_newaur_pkgname_label"), self.aur_pkgname_edit)
+        self.aur_pkgver_edit = QLineEdit("1.0.0")
+        form.addRow(tr("dlg_newaur_pkgver_label"), self.aur_pkgver_edit)
+        self.aur_pkgdesc_edit = QLineEdit()
+        self.aur_pkgdesc_edit.setPlaceholderText(tr("dlg_newaur_pkgdesc_placeholder"))
+        form.addRow(tr("dlg_newaur_pkgdesc_label"), self.aur_pkgdesc_edit)
+        self.aur_url_edit = QLineEdit()
+        self.aur_url_edit.setToolTip(tr("dlg_newaur_url_tooltip"))
+        form.addRow(tr("dlg_newaur_url_label"), self.aur_url_edit)
+
+        self.aur_license_combo = QComboBox()
+        for label, spdx_id in AUR_LICENSE_CHOICES:
+            self.aur_license_combo.addItem(label, spdx_id)
+        self.aur_license_combo.addItem(tr("dlg_newaur_license_custom_option"), None)
+        form.addRow(tr("dlg_newaur_license_label"), self.aur_license_combo)
+        self.aur_license_custom_edit = QLineEdit()
+        self.aur_license_custom_edit.setPlaceholderText(tr("dlg_newaur_license_custom_placeholder"))
+        self.aur_license_custom_edit.setEnabled(False)
+        self.aur_license_combo.currentIndexChanged.connect(
+            lambda i: self.aur_license_custom_edit.setEnabled(self.aur_license_combo.itemData(i) is None)
+        )
+        form.addRow("", self.aur_license_custom_edit)
+
+        self.aur_arch_edit = QLineEdit("x86_64")
+        self.aur_arch_edit.setPlaceholderText(tr("dlg_newaur_arch_placeholder"))
+        form.addRow(tr("dlg_newaur_arch_label"), self.aur_arch_edit)
+        self.aur_depends_edit = QLineEdit()
+        self.aur_depends_edit.setPlaceholderText(tr("dlg_newaur_depends_placeholder"))
+        form.addRow(tr("dlg_newaur_depends_label"), self.aur_depends_edit)
+
+        row, self.aur_location_edit, self.aur_browse_btn = self._location_row(
+            mw.get_aur_base_folder()
+        )
+        form.addRow(tr("newproj_location_label"), row)
+
+        self.aur_push_check = QCheckBox(tr("newproj_aur_push_checkbox"))
+        self.aur_push_check.setToolTip(tr("newproj_aur_push_tooltip"))
+        form.addRow("", self.aur_push_check)
+        lay.addLayout(form)
+
+        self.aur_create_btn = QPushButton(tr("newproj_aur_create_btn"))
+        self.aur_create_btn.clicked.connect(self._on_create_aur)
+        lay.addWidget(self.aur_create_btn)
+
+        self.aur_status = QLabel()
+        self.aur_status.setWordWrap(True)
+        self.aur_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(self.aur_status)
+        lay.addStretch(1)
+        return page
+
+    def _prefill_aur_from_selection(self):
+        repo = getattr(self.main_window, "selected_repo", None)
+        if repo is not None and hasattr(repo, "name"):
+            self._prefill_aur(repo.name, repo.html_url or "", (repo.description or "").strip())
+
+    def _prefill_aur(self, name, url, desc):
+        self.aur_pkgname_edit.setText(re.sub(r'[^a-z0-9@._+-]', '-', name.lower()))
+        self.aur_url_edit.setText(url)
+        self.aur_pkgdesc_edit.setText(desc)
+        self._aur_prefilled = True
+
+    # ------------------------------------------------------------------
+    # Navigation
+    # ------------------------------------------------------------------
+    def _current_key(self):
+        return self._steps[self._pos]
+
+    def _show_step(self, pos):
+        self._pos = pos
+        key = self._current_key()
+        if key == "aur" and self.mode == "both" and self._gh_result and not self._aur_prefilled:
+            r = self._gh_result
+            self._prefill_aur(r["name"], r["html_url"], r["description"])
+        self.stack.setCurrentWidget(self.pages[key])
+        title = tr("newproj_step_github") if key == "github" else tr("newproj_step_aur")
+        self.progress_label.setText(
+            tr("newproj_step_label", n=pos + 1, total=len(self._steps), title=title)
+        )
+        self._update_nav()
+
+    def _update_nav(self):
+        last = self._pos == len(self._steps) - 1
+        self.back_btn.setVisible(self._pos > 0)
+        self.back_btn.setEnabled(not self._busy)
+        self.close_btn.setEnabled(not self._busy)
+        self.close_btn.setVisible(not (last and self._current_key() in self._done))
+        self.next_btn.setText(tr("newproj_btn_finish") if last else tr("wizard_btn_next"))
+        self.next_btn.setEnabled(not self._busy and self._current_key() in self._done)
+
+    def _on_back(self):
+        if self._pos > 0 and not self._busy:
+            self._show_step(self._pos - 1)
+
+    def _on_next(self):
+        if self._busy or self._current_key() not in self._done:
+            return
+        if self._pos < len(self._steps) - 1:
+            self._show_step(self._pos + 1)
+        else:
+            self.accept()
+
+    def _set_busy(self, busy, status_label=None, text=""):
+        self._busy = busy
+        if status_label is not None:
+            status_label.setText(text)
+        if "github" in self.pages and "github" not in self._done:
+            self.gh_create_btn.setEnabled(not busy)
+        if "aur" in self.pages and "aur" not in self._done:
+            self.aur_create_btn.setEnabled(not busy)
+        self._update_nav()
+
+    def done(self, result):
+        # Während ein Hintergrund-Task läuft, nicht schliessen.
+        if self._busy:
+            return
+        self._apply_results_to_main_window()
+        super().done(result)
+
+    def _apply_results_to_main_window(self):
+        """Lädt die neu angelegten Ordner im Hauptfenster."""
+        mw = self.main_window
+        try:
+            if self._gh_result and self._gh_result.get("folder"):
+                mw.tabs.setCurrentIndex(0)
+                mw._load_repo(self._gh_result["folder"])
+            if self._aur_result:
+                mw.tabs.setCurrentWidget(mw.aur_tab_widget)
+                mw._load_aur_repo(self._aur_result["folder"], show_errors=False)
+        except Exception:
+            pass
+
+    def _start_worker(self, func, data, on_done, on_error):
+        worker = GithubWorker(func, data)
+        self._workers.append(worker)
+        worker.finished.connect(on_done)
+        worker.error.connect(on_error)
+        worker.start()
+
+    # ------------------------------------------------------------------
+    # Schritt: GitHub-Repository
+    # ------------------------------------------------------------------
+    def _on_create_github(self):
+        mw = self.main_window
+        if not getattr(mw, "github", None) or not getattr(mw, "current_user", None):
+            QMessageBox.warning(self, tr("msg_error_title"), tr("msg_connect_first"))
+            return
+        name = self.gh_name_edit.text().strip()
+        if not name:
+            QMessageBox.warning(self, tr("msg_error_title"), tr("msg_repo_name_empty"))
+            return
+        if not NEWPROJ_NAME_RE.match(name) or name in (".", ".."):
+            QMessageBox.warning(self, tr("msg_error_title"), tr("newproj_gh_name_invalid"))
+            return
+        desc = re.sub(r'[\x00-\x1F\x7F]', ' ', self.gh_desc_edit.text())
+        desc = re.sub(r'\s+', ' ', desc).strip()
+
+        local = self.gh_local_check.isChecked()
+        folder = ""
+        if local:
+            location = self.gh_location_edit.text().strip()
+            if not self._ensure_location(location):
+                return
+            folder = os.path.join(location, name)
+            if os.path.exists(folder) and (not os.path.isdir(folder) or os.listdir(folder)):
+                QMessageBox.warning(self, tr("msg_error_title"),
+                                    tr("newproj_folder_exists", folder=folder))
+                return
+
+        data = {
+            "name": name, "description": desc,
+            "private": self.gh_private_check.isChecked(),
+            "folder": folder,
+            "readme": local and self.gh_readme_check.isChecked(),
+        }
+        self._set_busy(True, self.gh_status, tr("newproj_gh_creating", name=name))
+        self._start_worker(self._do_create_github, data,
+                           self._on_github_created, self._on_github_error)
+
+    def _do_create_github(self, data):
+        mw = self.main_window
+        repo = mw.current_user.create_repo(
+            name=data["name"], description=data["description"], private=data["private"]
+        )
+        result = {
+            "name": repo.name, "html_url": repo.html_url,
+            "description": data["description"],
+            "folder": "", "pushed": False, "warning": "",
+        }
+        if not data["folder"]:
+            return result
+        token = mw.token
+        try:
+            os.makedirs(data["folder"], exist_ok=True)
+            local = _init_repo_with_branch(data["folder"], "main")
+            login = mw.current_user.login
+            local.create_remote("origin", f"https://{login}:{token}@{repo.clone_url[8:]}")
+            result["folder"] = data["folder"]
+            if data["readme"]:
+                readme = os.path.join(data["folder"], "README.md")
+                with open(readme, "w", encoding="utf-8") as f:
+                    f.write(f"# {repo.name}\n")
+                    if data["description"]:
+                        f.write(f"\n{data['description']}\n")
+                local.index.add(["README.md"])
+                local.index.commit("Initial commit")
+                local.git.push("-u", "origin", "main")
+                result["pushed"] = True
+        except Exception as e:
+            result["warning"] = _mask_secret(str(e), token)
+        return result
+
+    def _on_github_created(self, result):
+        self._gh_result = result
+        self._done.add("github")
+        lines = [tr("newproj_gh_done", name=result["name"], url=result["html_url"])]
+        if result["folder"]:
+            lines.append(tr("newproj_gh_done_folder", folder=result["folder"]))
+        if result["pushed"]:
+            lines.append(tr("newproj_gh_done_pushed"))
+        if result["warning"]:
+            lines.append(tr("newproj_gh_local_warning", error=result["warning"]))
+        for w in (self.gh_name_edit, self.gh_desc_edit, self.gh_private_check,
+                  self.gh_local_check, self.gh_location_edit, self.gh_browse_btn,
+                  self.gh_readme_check):
+            w.setEnabled(False)
+        self.gh_create_btn.setEnabled(False)
+        self._set_busy(False, self.gh_status, "\n\n".join(lines))
+        try:
+            self.main_window.on_refresh()
+        except Exception:
+            pass
+
+    def _on_github_error(self, error_msg):
+        self._set_busy(False, self.gh_status, "")
+        QMessageBox.critical(self, tr("msg_error_title"), tr("msg_create_error", error=error_msg))
+
+    # ------------------------------------------------------------------
+    # Schritt: AUR-Paket
+    # ------------------------------------------------------------------
+    def _on_create_aur(self):
+        mw = self.main_window
+        pkgname = self.aur_pkgname_edit.text().strip()
+        pkgver = self.aur_pkgver_edit.text().strip()
+        url = self.aur_url_edit.text().strip()
+        if not pkgname or not AUR_PKGNAME_RE.match(pkgname):
+            QMessageBox.warning(self, tr("msg_error_title"), tr("msg_aur_pkgname_invalid"))
+            return
+        if not pkgver or re.search(r'\s', pkgver):
+            QMessageBox.warning(self, tr("msg_error_title"), tr("msg_aur_version_invalid"))
+            return
+        if not url:
+            QMessageBox.warning(self, tr("msg_error_title"), tr("msg_aur_url_required"))
+            return
+        location = self.aur_location_edit.text().strip()
+        if not self._ensure_location(location):
+            return
+        folder = os.path.join(location, pkgname)
+        if os.path.exists(folder):
+            QMessageBox.warning(self, tr("msg_error_title"), tr("msg_aur_folder_exists", folder=folder))
+            return
+
+        push = self.aur_push_check.isChecked()
+        if push:
+            reply = QMessageBox.question(
+                self, tr("newproj_aur_push_confirm_title"),
+                tr("newproj_aur_push_confirm_text", pkgname=pkgname),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+
+        license_id = self.aur_license_combo.currentData()
+        if license_id is None:
+            license_id = self.aur_license_custom_edit.text().strip()
+        data = {
+            "pkgname": pkgname, "pkgver": pkgver, "url": url,
+            "pkgdesc": self.aur_pkgdesc_edit.text().strip(),
+            "license": license_id or "MIT",
+            "arch": [a.strip() for a in self.aur_arch_edit.text().split(",") if a.strip()] or ["x86_64"],
+            "depends": [d.strip() for d in self.aur_depends_edit.text().split(",") if d.strip()],
+            "folder": folder, "push": push,
+        }
+        try:
+            # current_user.name kann einen API-Aufruf auslösen: hier im
+            # GUI-Thread absichern, damit ein Netzwerkfehler nichts abstürzt.
+            user = getattr(mw, "current_user", None)
+            data["maintainer"] = f"{user.name or user.login} <>" if user else ""
+        except Exception:
+            data["maintainer"] = ""
+
+        settings = load_settings()
+        settings['aur_default_folder'] = location
+        save_settings(settings)
+        mw.aur_default_folder = location
+
+        self._set_busy(True, self.aur_status, tr("newproj_aur_creating", pkgname=pkgname))
+        self._start_worker(self._do_create_aur, data,
+                           self._on_aur_created, self._on_aur_error)
+
+    def _do_create_aur(self, data):
+        pkgname = data["pkgname"]
+        # 1. Ist der Paketname im AUR noch frei? (Netzwerkfehler -> ignorieren)
+        taken = False
+        try:
+            rpc = "https://aur.archlinux.org/rpc/v5/info?arg%5B%5D=" + urllib.parse.quote(pkgname)
+            with urllib.request.urlopen(rpc, timeout=10) as resp:
+                taken = json.loads(resp.read().decode("utf-8")).get("resultcount", 0) > 0
+        except Exception:
+            pass
+        if taken:
+            raise RuntimeError(tr("newproj_aur_name_taken", pkgname=pkgname))
+
+        # 2. Ordner, PKGBUILD, lokales Repo (AUR akzeptiert nur 'master')
+        os.makedirs(data["folder"])
+        with open(os.path.join(data["folder"], "PKGBUILD"), "w", encoding="utf-8") as f:
+            f.write(build_pkgbuild_template(data))
+        local = _init_repo_with_branch(data["folder"], "master")
+        local.create_remote("origin", f"ssh://aur@aur.archlinux.org/{pkgname}.git")
+
+        # 3. .SRCINFO (best effort, braucht makepkg)
+        srcinfo_ok = False
+        try:
+            out = subprocess.run(["makepkg", "--printsrcinfo"], cwd=data["folder"],
+                                 check=True, capture_output=True, text=True)
+            with open(os.path.join(data["folder"], ".SRCINFO"), "w", encoding="utf-8") as f:
+                f.write(out.stdout)
+            srcinfo_ok = True
+        except Exception:
+            pass
+
+        result = {"pkgname": pkgname, "pkgver": data["pkgver"], "folder": data["folder"],
+                  "srcinfo": srcinfo_ok, "pushed": False, "warning": ""}
+
+        # 4. Optional: erster Commit + Push (legt das Paket im AUR an)
+        if data["push"]:
+            try:
+                if not srcinfo_ok:
+                    raise RuntimeError(tr("newproj_aur_push_needs_srcinfo"))
+                local.index.add(["PKGBUILD", ".SRCINFO"])
+                local.index.commit("Initial commit")
+                ssh_cmd = "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
+                with local.git.custom_environment(GIT_SSH_COMMAND=ssh_cmd):
+                    local.git.push("-u", "origin", "master")
+                result["pushed"] = True
+            except Exception as e:
+                result["warning"] = str(e)
+        return result
+
+    def _on_aur_created(self, result):
+        self._aur_result = result
+        self._done.add("aur")
+        lines = [tr("newproj_aur_done", pkgname=result["pkgname"], folder=result["folder"])]
+        if result["pushed"]:
+            lines.append(tr("newproj_aur_done_pushed", pkgname=result["pkgname"]))
+        else:
+            lines.append(tr("newproj_aur_next_steps", version=result["pkgver"]))
+        if result["warning"]:
+            lines.append(tr("newproj_aur_push_warning", error=result["warning"]))
+        for w in (self.aur_pkgname_edit, self.aur_pkgver_edit, self.aur_pkgdesc_edit,
+                  self.aur_url_edit, self.aur_license_combo, self.aur_license_custom_edit,
+                  self.aur_arch_edit, self.aur_depends_edit, self.aur_location_edit,
+                  self.aur_browse_btn, self.aur_push_check):
+            w.setEnabled(False)
+        self.aur_create_btn.setEnabled(False)
+        self._set_busy(False, self.aur_status, "\n\n".join(lines))
+
+    def _on_aur_error(self, error_msg):
+        self._set_busy(False, self.aur_status, "")
+        QMessageBox.critical(self, tr("msg_error_title"),
+                             tr("msg_aur_package_create_error", error=error_msg))
+
+
 class HelpDialog(QDialog):
     """Benutzerhandbuch als scrollbarer Dialog."""
     def __init__(self, parent=None):
@@ -2111,7 +2674,7 @@ class AboutDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("dlg_about_title"))
         self.setModal(True)
-        self.setFixedSize(400, 260)
+        self.setFixedSize(400, 280)
 
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
@@ -2120,7 +2683,7 @@ class AboutDialog(QDialog):
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(title)
 
-        version = QLabel(tr("about_version"))
+        version = QLabel(tr("about_version", version=__version__))
         version.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(version)
 
@@ -2199,6 +2762,16 @@ class MainWindow(QMainWindow):
             dialog = UpdateAssistantDialog(self)
         dialog.exec()
 
+    def start_new_project_assistant(self, mode="both"):
+        """Startet den Assistenten für ein neues GitHub-Repository
+        und/oder ein neues AUR-Paket. Für die GitHub-Schritte muss die
+        Verbindung bestehen, das AUR allein braucht sie nicht."""
+        if mode in ("both", "github") and not (self.github and self.current_user):
+            QMessageBox.warning(self, tr("msg_error_title"), tr("msg_connect_first"))
+            return
+        dialog = NewProjectAssistantDialog(self, mode=mode)
+        dialog.exec()
+
     # ------------------------------------------------------------------
     # Hilfe / Über
     # ------------------------------------------------------------------
@@ -2229,6 +2802,9 @@ class MainWindow(QMainWindow):
         self.action_assistant_full.setText(tr("dlg_assistant_scope_full"))
         self.action_assistant_github.setText(tr("dlg_assistant_scope_github"))
         self.action_assistant_aur.setText(tr("dlg_assistant_scope_aur"))
+        self.action_new_project_both.setText(tr("newproj_menu_both"))
+        self.action_new_project_github.setText(tr("newproj_menu_github"))
+        self.action_new_project_aur.setText(tr("newproj_menu_aur"))
         self.settings_menu.setTitle(tr("menu_settings"))
         self.action_remember_repo.setText(tr("menu_action_remember_repo"))
         self.action_remember_repo.setToolTip(tr("menu_action_remember_repo_tooltip"))
@@ -2430,6 +3006,26 @@ class MainWindow(QMainWindow):
             lambda checked=False: self.start_update_assistant("aur")
         )
         self.tools_menu.addAction(self.action_assistant_aur)
+
+        # Assistenten für neue Projekte (neues Repository / neues AUR-Paket)
+        self.tools_menu.addSeparator()
+        self.action_new_project_both = QAction(tr("newproj_menu_both"), self)
+        self.action_new_project_both.triggered.connect(
+            lambda checked=False: self.start_new_project_assistant("both")
+        )
+        self.tools_menu.addAction(self.action_new_project_both)
+
+        self.action_new_project_github = QAction(tr("newproj_menu_github"), self)
+        self.action_new_project_github.triggered.connect(
+            lambda checked=False: self.start_new_project_assistant("github")
+        )
+        self.tools_menu.addAction(self.action_new_project_github)
+
+        self.action_new_project_aur = QAction(tr("newproj_menu_aur"), self)
+        self.action_new_project_aur.triggered.connect(
+            lambda checked=False: self.start_new_project_assistant("aur")
+        )
+        self.tools_menu.addAction(self.action_new_project_aur)
 
 
         # ---------- Einstellungen ----------
@@ -2825,6 +3421,36 @@ class MainWindow(QMainWindow):
         settings = load_settings()
         settings['default_folder'] = folder
         save_settings(settings)
+
+    def get_aur_base_folder(self):
+        """Übergeordneter Ordner, in dem die AUR-Paketordner liegen - das
+        Gegenstück zum GitHub-Standardordner. 'aur_default_folder' kann
+        entweder dieser Ordner selbst sein (nach 'Neues AUR-Paket') oder ein
+        Paketordner (nach 'Ordner wählen'); im zweiten Fall zählt dessen
+        Elternordner. Ist noch nichts bekannt, gilt ~/AUR (so wie ~/GitHub
+        beim GitHub-Standardordner)."""
+        cand = self.aur_default_folder
+        if cand and os.path.isdir(cand):
+            if os.path.isfile(os.path.join(cand, "PKGBUILD")):
+                cand = os.path.dirname(cand)
+            return cand
+        return os.path.join(os.path.expanduser("~"), "AUR")
+
+    def _aur_dialog_start_dir(self):
+        """Startordner für AUR-Ordnerdialoge: der Paketordner zum gewählten
+        GitHub-Repository (Basisordner/Name), sonst der geladene Paketordner,
+        sonst der AUR-Basisordner."""
+        base = self.get_aur_base_folder()
+        if self.selected_repo is not None:
+            name = re.sub(r'[^a-z0-9@._+-]', '-', self.selected_repo.name.lower())
+            cand = os.path.join(base, name)
+            if os.path.isdir(cand):
+                return cand
+        if self.aur_folder and os.path.isdir(self.aur_folder):
+            return self.aur_folder
+        if os.path.isdir(base):
+            return base
+        return os.path.expanduser("~")
 
     def on_change_default_folder(self):
         folder = QFileDialog.getExistingDirectory(
@@ -4354,7 +4980,9 @@ class MainWindow(QMainWindow):
             suggested_url = self.selected_repo.html_url or ""
             suggested_desc = (self.selected_repo.description or "").strip()
 
-        start_dir = self.aur_default_folder if self.aur_default_folder else os.path.expanduser("~")
+        start_dir = self.get_aur_base_folder()
+        if not os.path.isdir(start_dir):
+            start_dir = os.path.expanduser("~")
         location = QFileDialog.getExistingDirectory(
             self, tr("dlg_choose_aur_location"),
             start_dir, QFileDialog.Option.ShowDirsOnly
@@ -4455,7 +5083,7 @@ class MainWindow(QMainWindow):
         QMessageBox.critical(self, tr("msg_error_title"), tr("msg_aur_package_create_error", error=error_msg))
 
     def on_aur_browse_folder(self):
-        start_dir = self.aur_default_folder if self.aur_default_folder else os.path.expanduser("~")
+        start_dir = self._aur_dialog_start_dir()
         folder = QFileDialog.getExistingDirectory(
             self,
             tr("dlg_choose_aur_folder"),

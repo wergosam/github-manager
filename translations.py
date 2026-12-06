@@ -332,7 +332,7 @@ PKGBUILD-Fix ohne Versionswechsel.</p>
         # ---- Dialog: Über ----
         "dlg_about_title": "Über GitHub Repository Manager",
         "about_app_title": "GitHub Repository Manager",
-        "about_version": "Version 1.0.10",
+        "about_version": "Version {version}",
         "about_author_block": (
             "<b>Autor:</b> Jürg Rechsteiner<br>"
             "<b>Website:</b> <a href='https://www.computer-experte.ch'>computer-experte.ch</a><br>"
@@ -344,7 +344,7 @@ PKGBUILD-Fix ohne Versionswechsel.</p>
         ),
 
         # ---- Hauptfenster: Titel / Menü ----
-        "main_window_title": "GitHub Repository Manager 1.0.9",
+        "main_window_title": "GitHub Repository Manager",
         "menu_help": "&Hilfe",
         "menu_action_manual": "&Benutzerhandbuch",
         "menu_action_manual_tooltip": (
@@ -645,6 +645,81 @@ PKGBUILD-Fix ohne Versionswechsel.</p>
         ),
 
         # ---- Update-Assistent ----
+        # ---- Assistent: Neues Projekt ----
+        "newproj_menu_both": "Neues Projekt: GitHub-Repository und AUR-Paket",
+        "newproj_menu_github": "Neues GitHub-Repository erstellen",
+        "newproj_menu_aur": "Neues AUR-Paket erstellen",
+        "newproj_title_both": "Neues Projekt (GitHub und AUR)",
+        "newproj_title_github": "Neues GitHub-Repository",
+        "newproj_title_aur": "Neues AUR-Paket",
+        "newproj_step_github": "GitHub-Repository",
+        "newproj_step_aur": "AUR-Paket",
+        "newproj_step_label": "Schritt {n} von {total}: {title}",
+        "newproj_btn_finish": "Fertig",
+        "newproj_browse_btn": "Wählen…",
+        "newproj_browse_title": "Speicherort wählen",
+        "newproj_location_label": "Speicherort:",
+        "newproj_location_missing": "Bitte wähle einen Speicherort.",
+        "newproj_location_error": "Der Speicherort „{location}\" konnte nicht angelegt werden.",
+        "newproj_folder_exists": "Der Ordner „{folder}\" existiert bereits und ist nicht leer.",
+        "newproj_gh_intro": (
+            "Legt ein neues, leeres Repository auf GitHub an. Optional wird "
+            "dazu gleich ein lokaler Ordner erstellt, mit dem Repository "
+            "verknüpft und ein erster Commit hochgeladen."
+        ),
+        "newproj_gh_name_invalid": (
+            "Der Repository-Name darf nur Buchstaben, Ziffern, Punkt, "
+            "Unterstrich und Bindestrich enthalten."
+        ),
+        "newproj_gh_local_checkbox": "Lokalen Ordner anlegen und mit dem Repository verknüpfen",
+        "newproj_gh_readme_checkbox": "README.md anlegen und ersten Commit hochladen",
+        "newproj_gh_create_btn": "Repository auf GitHub erstellen",
+        "newproj_gh_creating": "Repository „{name}\" wird erstellt…",
+        "newproj_gh_done": "Repository „{name}\" wurde erstellt:\n{url}",
+        "newproj_gh_done_folder": "Lokaler Ordner angelegt und verknüpft:\n{folder}",
+        "newproj_gh_done_pushed": "Der erste Commit (README.md) wurde auf GitHub hochgeladen.",
+        "newproj_gh_local_warning": (
+            "Das Repository existiert auf GitHub, aber beim lokalen Teil "
+            "ist ein Fehler aufgetreten:\n{error}\n\n"
+            "Du kannst den Ordner später über „Mit GitHub verknüpfen\" einrichten."
+        ),
+        "newproj_aur_intro": (
+            "Legt ein lokales AUR-Paket mit PKGBUILD-Grundgerüst an und "
+            "setzt den AUR-Remote. Der Paketname wird vorher im AUR auf "
+            "Verfügbarkeit geprüft."
+        ),
+        "newproj_aur_push_checkbox": "Gleich zum AUR hochladen (legt das Paket dort an)",
+        "newproj_aur_push_tooltip": (
+            "Erster Commit mit PKGBUILD und .SRCINFO, danach Push zum AUR. "
+            "Braucht deinen SSH-Schlüssel im AUR-Konto. Das Grundgerüst muss "
+            "vorher stimmen: package() anpassen und ein passender Tag auf "
+            "GitHub vorhanden sein."
+        ),
+        "newproj_aur_create_btn": "AUR-Paket anlegen",
+        "newproj_aur_creating": "AUR-Paket „{pkgname}\" wird angelegt…",
+        "newproj_aur_name_taken": "Der Paketname „{pkgname}\" ist im AUR bereits vergeben.",
+        "newproj_aur_push_confirm_title": "Zum AUR hochladen?",
+        "newproj_aur_push_confirm_text": (
+            "„{pkgname}\" wird jetzt im AUR veröffentlicht und ist dann "
+            "öffentlich sichtbar. Das Grundgerüst enthält noch Platzhalter "
+            "(package()-Abschnitt, Prüfsumme SKIP).\n\nWirklich hochladen?"
+        ),
+        "newproj_aur_push_needs_srcinfo": (
+            "Die .SRCINFO konnte nicht erzeugt werden (ist makepkg installiert?)."
+        ),
+        "newproj_aur_done": "AUR-Paket „{pkgname}\" lokal angelegt:\n{folder}",
+        "newproj_aur_done_pushed": "Das Paket „{pkgname}\" wurde zum AUR hochgeladen.",
+        "newproj_aur_next_steps": (
+            "Nächste Schritte:\n"
+            "1. package() in der PKGBUILD an das Projekt anpassen.\n"
+            "2. Auf GitHub einen Tag v{version} setzen.\n"
+            "3. Im Reiter AUR „Version aktualisieren\" und danach "
+            "„Commit & Push\" ausführen."
+        ),
+        "newproj_aur_push_warning": (
+            "Das Paket wurde lokal angelegt, aber der Upload zum AUR ist "
+            "fehlgeschlagen:\n{error}"
+        ),
         "menu_tools": "&Assistenten",
         "menu_assistant_full": "GitHub und AUR (komplettes Update)",
         "menu_assistant_github": "Nur GitHub",
@@ -1481,7 +1556,7 @@ plain PKGBUILD fix with no version change.</p>
         # ---- Dialog: About ----
         "dlg_about_title": "About GitHub Repository Manager",
         "about_app_title": "GitHub Repository Manager",
-        "about_version": "Version 1.07",
+        "about_version": "Version {version}",
         "about_author_block": (
             "<b>Author:</b> Jürg Rechsteiner<br>"
             "<b>Website:</b> <a href='https://www.computer-experte.ch'>computer-experte.ch</a><br>"
@@ -1493,7 +1568,7 @@ plain PKGBUILD fix with no version change.</p>
         ),
 
         # ---- Main window: title / menu ----
-        "main_window_title": "GitHub Repository Manager 1.07",
+        "main_window_title": "GitHub Repository Manager",
         "menu_help": "&Help",
         "menu_action_manual": "&User Guide",
         "menu_action_manual_tooltip": (
@@ -1788,6 +1863,81 @@ plain PKGBUILD fix with no version change.</p>
         ),
 
         # ---- Update assistant ----
+        # ---- Assistant: new project ----
+        "newproj_menu_both": "New project: GitHub repository and AUR package",
+        "newproj_menu_github": "Create new GitHub repository",
+        "newproj_menu_aur": "Create new AUR package",
+        "newproj_title_both": "New project (GitHub and AUR)",
+        "newproj_title_github": "New GitHub repository",
+        "newproj_title_aur": "New AUR package",
+        "newproj_step_github": "GitHub repository",
+        "newproj_step_aur": "AUR package",
+        "newproj_step_label": "Step {n} of {total}: {title}",
+        "newproj_btn_finish": "Finish",
+        "newproj_browse_btn": "Browse…",
+        "newproj_browse_title": "Choose location",
+        "newproj_location_label": "Location:",
+        "newproj_location_missing": "Please choose a location.",
+        "newproj_location_error": "The location \"{location}\" could not be created.",
+        "newproj_folder_exists": "The folder \"{folder}\" already exists and is not empty.",
+        "newproj_gh_intro": (
+            "Creates a new, empty repository on GitHub. Optionally it also "
+            "creates a local folder, links it to the repository and uploads "
+            "a first commit."
+        ),
+        "newproj_gh_name_invalid": (
+            "The repository name may only contain letters, digits, dot, "
+            "underscore and hyphen."
+        ),
+        "newproj_gh_local_checkbox": "Create a local folder and link it to the repository",
+        "newproj_gh_readme_checkbox": "Create README.md and upload a first commit",
+        "newproj_gh_create_btn": "Create repository on GitHub",
+        "newproj_gh_creating": "Creating repository \"{name}\"…",
+        "newproj_gh_done": "Repository \"{name}\" was created:\n{url}",
+        "newproj_gh_done_folder": "Local folder created and linked:\n{folder}",
+        "newproj_gh_done_pushed": "The first commit (README.md) was uploaded to GitHub.",
+        "newproj_gh_local_warning": (
+            "The repository exists on GitHub, but the local part failed:\n"
+            "{error}\n\n"
+            "You can set up the folder later via \"Link to GitHub\"."
+        ),
+        "newproj_aur_intro": (
+            "Creates a local AUR package with a PKGBUILD skeleton and sets "
+            "the AUR remote. The package name is checked for availability "
+            "in the AUR first."
+        ),
+        "newproj_aur_push_checkbox": "Upload to the AUR right away (creates the package there)",
+        "newproj_aur_push_tooltip": (
+            "First commit with PKGBUILD and .SRCINFO, then push to the AUR. "
+            "Needs your SSH key in your AUR account. The skeleton must be "
+            "correct first: adjust package() and make sure a matching tag "
+            "exists on GitHub."
+        ),
+        "newproj_aur_create_btn": "Create AUR package",
+        "newproj_aur_creating": "Creating AUR package \"{pkgname}\"…",
+        "newproj_aur_name_taken": "The package name \"{pkgname}\" is already taken in the AUR.",
+        "newproj_aur_push_confirm_title": "Upload to the AUR?",
+        "newproj_aur_push_confirm_text": (
+            "\"{pkgname}\" will be published in the AUR now and will be "
+            "publicly visible. The skeleton still contains placeholders "
+            "(package() section, checksum SKIP).\n\nReally upload?"
+        ),
+        "newproj_aur_push_needs_srcinfo": (
+            ".SRCINFO could not be generated (is makepkg installed?)."
+        ),
+        "newproj_aur_done": "AUR package \"{pkgname}\" created locally:\n{folder}",
+        "newproj_aur_done_pushed": "The package \"{pkgname}\" was uploaded to the AUR.",
+        "newproj_aur_next_steps": (
+            "Next steps:\n"
+            "1. Adjust package() in the PKGBUILD to your project.\n"
+            "2. Create a tag v{version} on GitHub.\n"
+            "3. In the AUR tab run \"Update version\" and then "
+            "\"Commit & Push\"."
+        ),
+        "newproj_aur_push_warning": (
+            "The package was created locally, but the upload to the AUR "
+            "failed:\n{error}"
+        ),
         "menu_tools": "&Assistants",
         "menu_assistant_full": "GitHub and AUR (complete update)",
         "menu_assistant_github": "GitHub only",
