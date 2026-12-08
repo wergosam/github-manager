@@ -656,6 +656,48 @@ PKGBUILD-Fix ohne Versionswechsel.</p>
         "newproj_step_aur": "AUR-Paket",
         "newproj_step_label": "Schritt {n} von {total}: {title}",
         "newproj_btn_finish": "Fertig",
+        "newproj_step_upload": "Release hochladen",
+        "newproj_btn_finish_update": "Weiter zum Update-Assistenten",
+        "newproj_up_intro": (
+            "Das leere Repository ist angelegt. Kopiere jetzt das aktuelle "
+            "Release (alle Projektdateien) in den lokalen Ordner:\n{folder}\n\n"
+            "Danach führt dich der Update-Assistent durch Commit, Push und "
+            "auf Wunsch das Release."
+        ),
+        "newproj_up_intro_both": (
+            "Das leere Repository ist angelegt. Kopiere jetzt das aktuelle "
+            "Release (alle Projektdateien) in den lokalen Ordner:\n{folder}\n\n"
+            "Nach dem AUR-Schritt führt dich der Update-Assistent durch "
+            "Commit, Push, Release und die AUR-Aktualisierung."
+        ),
+        "newproj_up_open_btn": "Ordner öffnen",
+        "newproj_up_check_btn": "Neu prüfen",
+        "newproj_up_zip_btn": "Release-Archiv (.zip) entpacken…",
+        "newproj_up_dir_btn": "Inhalt eines Ordners kopieren…",
+        "newproj_up_skip_btn": "Später hochladen (überspringen)",
+        "newproj_up_zip_title": "Release-Archiv wählen",
+        "newproj_up_dir_title": "Ordner mit dem aktuellen Release wählen",
+        "newproj_up_found": "{n} neue oder geänderte Datei(en) im Ordner erkannt – bereit zum Hochladen.",
+        "newproj_up_none": (
+            "Noch keine Dateien im Ordner erkannt. Kopiere das aktuelle "
+            "Release hinein und klicke auf „Neu prüfen\"."
+        ),
+        "newproj_up_skipped": (
+            "Übersprungen. Du kannst die Dateien später in den Ordner "
+            "kopieren und den Update-Assistenten starten."
+        ),
+        "newproj_up_copying": "Dateien werden kopiert…",
+        "newproj_up_copy_error": "Die Dateien konnten nicht kopiert werden:\n{error}",
+        "newproj_up_zip_unsafe": "Das Archiv enthält ungültige Pfade und wird nicht entpackt.",
+        "newproj_up_same_folder": "Quelle und Zielordner sind identisch.",
+        "newproj_aur_activated": "Der neue Ordner ist jetzt im Reiter AUR aktiv geladen.",
+        "newproj_aur_followup": (
+            "Als Nächstes führt der Update-Assistent Schritt für Schritt "
+            "durch: Version setzen und Prüfsummen erzeugen, dann Commit und "
+            "Push zum AUR. Dafür muss auf GitHub ein Release mit dem Tag "
+            "v{version} existieren."
+        ),
+        "wizard_initial_version_hint": "Startversion des neuen Projekts. Bei Bedarf änderbar.",
         "newproj_browse_btn": "Wählen…",
         "newproj_browse_title": "Speicherort wählen",
         "newproj_location_label": "Speicherort:",
@@ -1874,6 +1916,47 @@ plain PKGBUILD fix with no version change.</p>
         "newproj_step_aur": "AUR package",
         "newproj_step_label": "Step {n} of {total}: {title}",
         "newproj_btn_finish": "Finish",
+        "newproj_step_upload": "Upload release",
+        "newproj_btn_finish_update": "Continue to update assistant",
+        "newproj_up_intro": (
+            "The empty repository has been created. Now copy the current "
+            "release (all project files) into the local folder:\n{folder}\n\n"
+            "The update assistant then guides you through commit, push and, "
+            "if you like, the release."
+        ),
+        "newproj_up_intro_both": (
+            "The empty repository has been created. Now copy the current "
+            "release (all project files) into the local folder:\n{folder}\n\n"
+            "After the AUR step, the update assistant guides you through "
+            "commit, push, release and the AUR update."
+        ),
+        "newproj_up_open_btn": "Open folder",
+        "newproj_up_check_btn": "Check again",
+        "newproj_up_zip_btn": "Unpack release archive (.zip)…",
+        "newproj_up_dir_btn": "Copy contents of a folder…",
+        "newproj_up_skip_btn": "Upload later (skip)",
+        "newproj_up_zip_title": "Choose release archive",
+        "newproj_up_dir_title": "Choose the folder with the current release",
+        "newproj_up_found": "{n} new or changed file(s) detected in the folder – ready to upload.",
+        "newproj_up_none": (
+            "No files detected in the folder yet. Copy the current release "
+            "into it and click \"Check again\"."
+        ),
+        "newproj_up_skipped": (
+            "Skipped. You can copy the files into the folder later and "
+            "start the update assistant."
+        ),
+        "newproj_up_copying": "Copying files…",
+        "newproj_up_copy_error": "The files could not be copied:\n{error}",
+        "newproj_up_zip_unsafe": "The archive contains invalid paths and will not be unpacked.",
+        "newproj_up_same_folder": "Source and target folder are identical.",
+        "newproj_aur_activated": "The new folder is now loaded and active in the AUR tab.",
+        "newproj_aur_followup": (
+            "Next, the update assistant guides you step by step: set the "
+            "version and generate checksums, then commit and push to the "
+            "AUR. This requires a GitHub release with the tag v{version}."
+        ),
+        "wizard_initial_version_hint": "Start version of the new project. Change it if needed.",
         "newproj_browse_btn": "Browse…",
         "newproj_browse_title": "Choose location",
         "newproj_location_label": "Location:",

@@ -6,4 +6,4 @@ Bei einem neuen Release nur __version__ hier ändern (und pkgver in der
 PKGBUILD auf denselben Wert setzen).
 """
 
-__version__ = "1.0.14"
+__version__ = "1.0.15"

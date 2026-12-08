@@ -22,6 +22,8 @@ import shutil
 import traceback
 import urllib.parse
 import urllib.request
+import zipfile
+import tempfile
 
 from translations import tr, AVAILABLE_LANGUAGES, get_current_language, set_language
 from version import __version__
@@ -144,10 +146,11 @@ from PyQt6.QtWidgets import (
     QLabel, QLineEdit, QPushButton, QListWidget, QListWidgetItem,
     QMessageBox, QDialog, QDialogButtonBox, QFormLayout, QTextEdit,
     QCheckBox, QStatusBar, QGroupBox, QFileDialog, QInputDialog,
-    QScrollArea, QTabWidget, QStackedWidget, QComboBox, QStyle
+    QScrollArea, QTabWidget, QStackedWidget, QComboBox, QStyle,
+    QGridLayout
 )
-from PyQt6.QtCore import Qt, QEvent, QThread, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction, QActionGroup, QIcon
+from PyQt6.QtCore import Qt, QEvent, QThread, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QAction, QActionGroup, QIcon, QDesktopServices
 from github import Github, Auth
 from github.Repository import Repository
 import git
@@ -600,9 +603,12 @@ class UpdateAssistantDialog(QDialog):
     'worker'/'aur_worker' währenddessen nicht durch andere Klicks
     überschrieben werden können."""
 
-    def __init__(self, main_window, aur_only=False, github_only=False):
+    def __init__(self, main_window, aur_only=False, github_only=False, initial_version=""):
         super().__init__(main_window)
         self.main_window = main_window
+        # initial_version: Startversion eines neuen Projekts (noch kein
+        # Release auf GitHub) - wird dann statt eines Patch-Bumps vorgeschlagen.
+        self.initial_version = initial_version
         # aur_only: nur das AUR-Paket nachziehen (GitHub ist schon aktuell):
         # keine Verbindungs-/Repo-/Ordner-Einrichtung, kein Commit/Push/Release.
         self.aur_only = aur_only
@@ -890,6 +896,11 @@ class UpdateAssistantDialog(QDialog):
                 self.new_version_edit.setText(gh_ver)
                 self.version_hint_label.setText(tr("wizard_aur_only_version_hint"))
                 return
+        if (self.initial_version and not self.current_github_version
+                and self.new_version_edit.text().strip() in ("", self.initial_version)):
+            self.new_version_edit.setText(self.initial_version)
+            self.version_hint_label.setText(tr("wizard_initial_version_hint"))
+            return
         if not self.new_version_edit.text().strip():
             if parseable:
                 self.new_version_edit.setText(bump_semver(baseline, "patch"))
@@ -2130,7 +2141,7 @@ class NewProjectAssistantDialog(QDialog):
             "aur": "newproj_title_aur",
         }[mode]))
 
-        self._steps = {"both": ["github", "aur"], "github": ["github"], "aur": ["aur"]}[mode]
+        self._steps = {"both": ["github", "upload", "aur"], "github": ["github", "upload"], "aur": ["aur"]}[mode]
         self._pos = 0
         self._done = set()
         self._busy = False
@@ -2138,6 +2149,10 @@ class NewProjectAssistantDialog(QDialog):
         self._gh_result = None
         self._aur_result = None
         self._aur_prefilled = False
+        self._uploaded = False         # Dateien im lokalen GitHub-Ordner erkannt
+        self._upload_skipped = False   # Upload bewusst auf später verschoben
+        self.followup_mode = None      # None / "github" / "aur" / "full"
+        self.followup_version = ""
 
         outer = QVBoxLayout(self)
         self.progress_label = QLabel()
@@ -2151,6 +2166,9 @@ class NewProjectAssistantDialog(QDialog):
         if "github" in self._steps:
             self.pages["github"] = self._build_github_page()
             self.stack.addWidget(self.pages["github"])
+        if "upload" in self._steps:
+            self.pages["upload"] = self._build_upload_page()
+            self.stack.addWidget(self.pages["upload"])
         if "aur" in self._steps:
             self.pages["aur"] = self._build_aur_page()
             self.stack.addWidget(self.pages["aur"])
@@ -2341,7 +2359,10 @@ class NewProjectAssistantDialog(QDialog):
             r = self._gh_result
             self._prefill_aur(r["name"], r["html_url"], r["description"])
         self.stack.setCurrentWidget(self.pages[key])
-        title = tr("newproj_step_github") if key == "github" else tr("newproj_step_aur")
+        title = tr({"github": "newproj_step_github", "upload": "newproj_step_upload",
+                    "aur": "newproj_step_aur"}[key])
+        if key == "upload":
+            self._refresh_upload()
         self.progress_label.setText(
             tr("newproj_step_label", n=pos + 1, total=len(self._steps), title=title)
         )
@@ -2353,7 +2374,11 @@ class NewProjectAssistantDialog(QDialog):
         self.back_btn.setEnabled(not self._busy)
         self.close_btn.setEnabled(not self._busy)
         self.close_btn.setVisible(not (last and self._current_key() in self._done))
-        self.next_btn.setText(tr("newproj_btn_finish") if last else tr("wizard_btn_next"))
+        if last:
+            finish_key = "newproj_btn_finish_update" if self._followup_mode() else "newproj_btn_finish"
+            self.next_btn.setText(tr(finish_key))
+        else:
+            self.next_btn.setText(tr("wizard_btn_next"))
         self.next_btn.setEnabled(not self._busy and self._current_key() in self._done)
 
     def _on_back(self):
@@ -2376,6 +2401,10 @@ class NewProjectAssistantDialog(QDialog):
             self.gh_create_btn.setEnabled(not busy)
         if "aur" in self.pages and "aur" not in self._done:
             self.aur_create_btn.setEnabled(not busy)
+        if "upload" in self.pages:
+            for b in (self.up_open_btn, self.up_zip_btn, self.up_dir_btn,
+                      self.up_check_btn, self.up_skip_btn):
+                b.setEnabled(not busy)
         self._update_nav()
 
     def done(self, result):
@@ -2383,6 +2412,10 @@ class NewProjectAssistantDialog(QDialog):
         if self._busy:
             return
         self._apply_results_to_main_window()
+        self.followup_mode = self._followup_mode()
+        self.followup_version = (
+            self._aur_result["pkgver"] if self._aur_result else "1.0.0"
+        )
         super().done(result)
 
     def _apply_results_to_main_window(self):
@@ -2481,6 +2514,9 @@ class NewProjectAssistantDialog(QDialog):
     def _on_github_created(self, result):
         self._gh_result = result
         self._done.add("github")
+        if not result["folder"] and "upload" in self._steps:
+            # Kein lokaler Ordner: der Upload-Schritt entfällt
+            self._steps.remove("upload")
         lines = [tr("newproj_gh_done", name=result["name"], url=result["html_url"])]
         if result["folder"]:
             lines.append(tr("newproj_gh_done_folder", folder=result["folder"]))
@@ -2502,6 +2538,163 @@ class NewProjectAssistantDialog(QDialog):
     def _on_github_error(self, error_msg):
         self._set_busy(False, self.gh_status, "")
         QMessageBox.critical(self, tr("msg_error_title"), tr("msg_create_error", error=error_msg))
+
+    # ------------------------------------------------------------------
+    # Schritt: Release hochladen (nach dem Anlegen des leeren Repositorys)
+    # ------------------------------------------------------------------
+    def _build_upload_page(self):
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        self.up_intro = QLabel()
+        self.up_intro.setWordWrap(True)
+        self.up_intro.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(self.up_intro)
+
+        grid = QGridLayout()
+        self.up_open_btn = QPushButton(tr("newproj_up_open_btn"))
+        self.up_open_btn.clicked.connect(self._upload_open_folder)
+        grid.addWidget(self.up_open_btn, 0, 0)
+        self.up_check_btn = QPushButton(tr("newproj_up_check_btn"))
+        self.up_check_btn.clicked.connect(self._refresh_upload)
+        grid.addWidget(self.up_check_btn, 0, 1)
+        self.up_zip_btn = QPushButton(tr("newproj_up_zip_btn"))
+        self.up_zip_btn.clicked.connect(self._upload_from_zip)
+        grid.addWidget(self.up_zip_btn, 1, 0)
+        self.up_dir_btn = QPushButton(tr("newproj_up_dir_btn"))
+        self.up_dir_btn.clicked.connect(self._upload_from_dir)
+        grid.addWidget(self.up_dir_btn, 1, 1)
+        lay.addLayout(grid)
+
+        self.up_status = QLabel()
+        self.up_status.setWordWrap(True)
+        lay.addWidget(self.up_status)
+
+        self.up_skip_btn = QPushButton(tr("newproj_up_skip_btn"))
+        self.up_skip_btn.clicked.connect(self._upload_skip)
+        lay.addWidget(self.up_skip_btn)
+        lay.addStretch(1)
+        return page
+
+    def _upload_folder(self):
+        return (self._gh_result or {}).get("folder", "")
+
+    @staticmethod
+    def _count_local_changes(folder):
+        """Anzahl neuer (untracked) und geänderter Dateien im lokalen Ordner."""
+        try:
+            repo = Repo(folder)
+            return len(repo.untracked_files) + len(repo.index.diff(None))
+        except Exception:
+            return 0
+
+    def _refresh_upload(self):
+        folder = self._upload_folder()
+        key = "newproj_up_intro_both" if self.mode == "both" else "newproj_up_intro"
+        self.up_intro.setText(tr(key, folder=folder))
+        count = self._count_local_changes(folder) if folder else 0
+        self._uploaded = count > 0
+        if self._uploaded:
+            self._upload_skipped = False
+            self._done.add("upload")
+            self.up_status.setText(tr("newproj_up_found", n=count))
+        elif self._upload_skipped:
+            self.up_status.setText(tr("newproj_up_skipped"))
+        else:
+            self._done.discard("upload")
+            self.up_status.setText(tr("newproj_up_none"))
+        self._update_nav()
+
+    def _upload_open_folder(self):
+        folder = self._upload_folder()
+        if folder and os.path.isdir(folder):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+
+    def _upload_skip(self):
+        self._upload_skipped = True
+        self._done.add("upload")
+        self.up_status.setText(tr("newproj_up_skipped"))
+        self._update_nav()
+
+    def _upload_from_zip(self):
+        src, _ = QFileDialog.getOpenFileName(
+            self, tr("newproj_up_zip_title"), os.path.expanduser("~"), "ZIP (*.zip)"
+        )
+        if src:
+            self._start_upload_copy(src, True)
+
+    def _upload_from_dir(self):
+        src = QFileDialog.getExistingDirectory(
+            self, tr("newproj_up_dir_title"), os.path.expanduser("~"),
+            QFileDialog.Option.ShowDirsOnly
+        )
+        if src:
+            self._start_upload_copy(src, False)
+
+    def _start_upload_copy(self, src, is_zip):
+        dst = self._upload_folder()
+        if not dst or not os.path.isdir(dst):
+            return
+        if not is_zip and os.path.realpath(src) == os.path.realpath(dst):
+            QMessageBox.warning(self, tr("msg_error_title"), tr("newproj_up_same_folder"))
+            return
+        self._set_busy(True, self.up_status, tr("newproj_up_copying"))
+        self._start_worker(self._do_upload_copy, {"src": src, "dst": dst, "zip": is_zip},
+                           self._on_upload_copied, self._on_upload_error)
+
+    def _do_upload_copy(self, data):
+        """Kopiert den Inhalt eines Ordners bzw. Zip-Archivs in den lokalen
+        Repository-Ordner (ohne .git). Enthält ein Archiv genau einen
+        Oberordner (wie bei GitHub-Releases üblich), wird dessen Inhalt
+        übernommen."""
+        src, dst = data["src"], data["dst"]
+        tmp = None
+        try:
+            if data["zip"]:
+                tmp = tempfile.mkdtemp(prefix="ghm-")
+                base = os.path.realpath(tmp)
+                with zipfile.ZipFile(src) as zf:
+                    for member in zf.namelist():
+                        target = os.path.realpath(os.path.join(base, member))
+                        if target != base and not target.startswith(base + os.sep):
+                            raise RuntimeError(tr("newproj_up_zip_unsafe"))
+                    zf.extractall(base)
+                entries = [e for e in os.listdir(base) if e != "__MACOSX"]
+                if len(entries) == 1 and os.path.isdir(os.path.join(base, entries[0])):
+                    src_dir = os.path.join(base, entries[0])
+                else:
+                    src_dir = base
+            else:
+                src_dir = src
+            shutil.copytree(src_dir, dst, dirs_exist_ok=True, symlinks=True,
+                            ignore=shutil.ignore_patterns(".git"))
+        finally:
+            if tmp:
+                shutil.rmtree(tmp, ignore_errors=True)
+        return {"src": src}
+
+    def _on_upload_copied(self, _result):
+        self._set_busy(False, self.up_status, "")
+        self._refresh_upload()
+
+    def _on_upload_error(self, error_msg):
+        self._set_busy(False, self.up_status, "")
+        QMessageBox.critical(self, tr("msg_error_title"),
+                             tr("newproj_up_copy_error", error=error_msg))
+        self._refresh_upload()
+
+    def _followup_mode(self):
+        """Welcher Update-Assistent nach dem Anlegen sinnvoll ist: GitHub
+        (Release-Dateien committen/pushen), AUR (Version + Prüfsummen +
+        Push) oder beides."""
+        gh = bool(self._gh_result and self._gh_result.get("folder")) and self._uploaded
+        aur = bool(self._aur_result) and not self._aur_result.get("pushed")
+        if gh and aur:
+            return "full"
+        if gh:
+            return "github"
+        if aur:
+            return "aur"
+        return None
 
     # ------------------------------------------------------------------
     # Schritt: AUR-Paket
@@ -2620,10 +2813,17 @@ class NewProjectAssistantDialog(QDialog):
         self._aur_result = result
         self._done.add("aur")
         lines = [tr("newproj_aur_done", pkgname=result["pkgname"], folder=result["folder"])]
+        # Das neue Verzeichnis gleich im Reiter AUR aktivieren (laden)
+        try:
+            activated = bool(self.main_window._load_aur_repo(result["folder"], show_errors=False))
+        except Exception:
+            activated = False
+        if activated:
+            lines.append(tr("newproj_aur_activated"))
         if result["pushed"]:
             lines.append(tr("newproj_aur_done_pushed", pkgname=result["pkgname"]))
         else:
-            lines.append(tr("newproj_aur_next_steps", version=result["pkgver"]))
+            lines.append(tr("newproj_aur_followup"))
         if result["warning"]:
             lines.append(tr("newproj_aur_push_warning", error=result["warning"]))
         for w in (self.aur_pkgname_edit, self.aur_pkgver_edit, self.aur_pkgdesc_edit,
@@ -2771,6 +2971,16 @@ class MainWindow(QMainWindow):
             return
         dialog = NewProjectAssistantDialog(self, mode=mode)
         dialog.exec()
+        # Geführter Anschluss: Release-Dateien committen/pushen, Release und
+        # AUR-Version - derselbe Ablauf wie im Update-Assistenten.
+        followup = dialog.followup_mode
+        if followup and dialog.result() == QDialog.DialogCode.Accepted:
+            kwargs = {"initial_version": dialog.followup_version}
+            if followup == "github":
+                kwargs["github_only"] = True
+            elif followup == "aur":
+                kwargs["aur_only"] = True
+            UpdateAssistantDialog(self, **kwargs).exec()
 
     # ------------------------------------------------------------------
     # Hilfe / Über
