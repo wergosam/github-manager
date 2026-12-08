@@ -728,6 +728,13 @@ class UpdateAssistantDialog(QDialog):
             self.progress_label.setText(
                 tr("wizard_progress_step", current=self._pos + 1, total=len(self._order))
             )
+        if self._phase == "setup":
+            step_key = "setup_" + self._setup_order[self._setup_pos]
+        elif self._pos < 0:
+            step_key = "intro"
+        else:
+            step_key = self._order[self._pos]
+        self.progress_label.setToolTip(tr("tip_step_" + step_key))
 
     # ------------------------------------------------------------------
     # Intro-Seite: Auswahl, welche Teile der Assistent ausführen soll
@@ -2186,6 +2193,7 @@ class NewProjectAssistantDialog(QDialog):
         nav.addWidget(self.next_btn)
         outer.addLayout(nav)
 
+        self._apply_tooltips()
         if mode == "aur":
             self._prefill_aur_from_selection()
         self._show_step(0)
@@ -2335,6 +2343,38 @@ class NewProjectAssistantDialog(QDialog):
         lay.addStretch(1)
         return page
 
+    def _apply_tooltips(self):
+        """Tooltips für alle Bedienelemente (die Schritte selbst werden
+        über den Tooltip der Fortschrittszeile erklärt, siehe _show_step)."""
+        pairs = (
+            ("back_btn", "tip_btn_back"), ("next_btn", "tip_btn_next"),
+            ("close_btn", "tip_btn_close"),
+            ("gh_name_edit", "tip_newproj_gh_name"), ("gh_desc_edit", "tip_newproj_gh_desc"),
+            ("gh_private_check", "tip_newproj_gh_private"),
+            ("gh_local_check", "tip_newproj_gh_local"),
+            ("gh_location_edit", "tip_newproj_gh_location"),
+            ("gh_browse_btn", "tip_newproj_browse"),
+            ("gh_readme_check", "tip_newproj_gh_readme"),
+            ("gh_create_btn", "tip_newproj_gh_create"),
+            ("up_open_btn", "tip_newproj_up_open"), ("up_check_btn", "tip_newproj_up_check"),
+            ("up_zip_btn", "tip_newproj_up_zip"), ("up_dir_btn", "tip_newproj_up_dir"),
+            ("up_skip_btn", "tip_newproj_up_skip"),
+            ("aur_pkgname_edit", "tip_newproj_aur_pkgname"),
+            ("aur_pkgver_edit", "tip_newproj_aur_pkgver"),
+            ("aur_pkgdesc_edit", "tip_newproj_aur_pkgdesc"),
+            ("aur_license_combo", "tip_newproj_aur_license"),
+            ("aur_license_custom_edit", "tip_newproj_aur_license_custom"),
+            ("aur_arch_edit", "tip_newproj_aur_arch"),
+            ("aur_depends_edit", "tip_newproj_aur_depends"),
+            ("aur_location_edit", "tip_newproj_aur_location"),
+            ("aur_browse_btn", "tip_newproj_browse"),
+            ("aur_create_btn", "tip_newproj_aur_create"),
+        )
+        for attr, key in pairs:
+            widget = getattr(self, attr, None)
+            if widget is not None:
+                widget.setToolTip(tr(key))
+
     def _prefill_aur_from_selection(self):
         repo = getattr(self.main_window, "selected_repo", None)
         if repo is not None and hasattr(repo, "name"):
@@ -2366,6 +2406,7 @@ class NewProjectAssistantDialog(QDialog):
         self.progress_label.setText(
             tr("newproj_step_label", n=pos + 1, total=len(self._steps), title=title)
         )
+        self.progress_label.setToolTip(tr("tip_newproj_step_" + key))
         self._update_nav()
 
     def _update_nav(self):
