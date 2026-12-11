@@ -514,6 +514,25 @@ class NewReleaseDialog(QDialog):
         }
 
 
+class ReleaseExistsError(Exception):
+    """Für den Tag gibt es auf GitHub bereits ein Release."""
+    PREFIX = "RELEASE_EXISTS"
+
+    def __init__(self, tag, url=""):
+        super().__init__(f"{self.PREFIX}|{tag}|{url}")
+        self.tag = tag
+        self.url = url
+
+
+def parse_release_exists(error_msg):
+    """Liefert (tag, url), wenn die Fehlermeldung von ReleaseExistsError
+    stammt (der Worker hängt den Traceback an), sonst None."""
+    if not error_msg.startswith(ReleaseExistsError.PREFIX + "|"):
+        return None
+    parts = error_msg.split("\n", 1)[0].split("|", 2)
+    return parts[1], (parts[2] if len(parts) > 2 else "")
+
+
 class GithubWorker(QThread):
     finished = pyqtSignal(object)
     error = pyqtSignal(str)
@@ -1956,6 +1975,19 @@ class UpdateAssistantDialog(QDialog):
 
     def _on_release_step_error(self, error_msg):
         self.release_run_btn.setEnabled(True)
+        exists = parse_release_exists(error_msg)
+        if exists:
+            tag, url = exists
+            reply = QMessageBox.question(
+                self, tr("msg_release_exists_title"),
+                tr("msg_release_exists_wizard", tag=tag, url=url),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes
+            )
+            if reply == QMessageBox.StandardButton.Yes:
+                self.release_status_label.setText(tr("wizard_release_exists_done", tag=tag))
+                self._mark_done("release")
+            return
         QMessageBox.critical(self, tr("msg_error_title"), tr("msg_release_error", error=error_msg))
 
     # ------------------------------------------------------------------
@@ -4581,7 +4613,22 @@ class MainWindow(QMainWindow):
         # verwendet GitHub automatisch den Standard-Branch des Repos.
         if target_branch:
             kwargs["target_commitish"] = target_branch
-        return repo.create_git_release(**kwargs)
+        # Gibt es zu dem Tag schon ein Release, nicht erst GitHub mit einem
+        # 422 antworten lassen, sondern gleich eine verständliche Meldung.
+        try:
+            existing = repo.get_release(tag)
+        except GithubException as e:
+            if getattr(e, "status", None) != 404:
+                raise
+            existing = None
+        if existing is not None:
+            raise ReleaseExistsError(tag, existing.html_url)
+        try:
+            return repo.create_git_release(**kwargs)
+        except GithubException as e:
+            if getattr(e, "status", None) == 422 and "already_exists" in str(e) and "tag_name" in str(e):
+                raise ReleaseExistsError(tag, "") from e
+            raise
 
     def _on_release_finished(self, release):
         self.release_btn.setEnabled(True)
@@ -4595,6 +4642,23 @@ class MainWindow(QMainWindow):
     def _on_release_error(self, error_msg):
         self.release_btn.setEnabled(True)
         self.status_bar.showMessage(tr("status_release_failed"))
+        if self._assistant_depth:
+            # Im Assistenten zeigt dessen Release-Schritt die Meldung selbst
+            # (sonst käme sie doppelt).
+            return
+        exists = parse_release_exists(error_msg)
+        if exists:
+            tag, url = exists
+            reply = QMessageBox.question(
+                self, tr("msg_release_exists_title"),
+                tr("msg_release_exists_retry", tag=tag, url=url),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes
+            )
+            if reply == QMessageBox.StandardButton.Yes:
+                nxt = bump_semver(tag, "patch") if parse_semver(tag) else ""
+                self._open_release_dialog(suggested_tag=version_as_tag(nxt) if nxt else "")
+            return
         QMessageBox.critical(self, tr("msg_error_title"), tr("msg_release_error", error=error_msg))
 
     # ------------------------------------------------------------------

@@ -1141,6 +1141,18 @@ PKGBUILD-Fix ohne Versionswechsel.</p>
         "msg_release_created_title": "Release erstellt",
         "msg_release_created_text": "Release '{tag}' wurde erfolgreich erstellt.\n\n{url}",
         "msg_release_error": "Fehler beim Erstellen des Release:\n{error}",
+        "msg_release_exists_title": "Release existiert bereits",
+        "msg_release_exists_retry": (
+            "Für den Tag '{tag}' gibt es auf GitHub schon ein Release.\n\n{url}\n\n"
+            "Mit einem anderen Tag erneut versuchen?"
+        ),
+        "msg_release_exists_wizard": (
+            "Für den Tag '{tag}' gibt es auf GitHub schon ein Release.\n\n{url}\n\n"
+            "Ja: Dieser Schritt gilt als erledigt, der Assistent macht weiter.\n"
+            "Nein: Du kannst mit einem anderen Tag erneut versuchen "
+            "(oder den Schritt überspringen)."
+        ),
+        "wizard_release_exists_done": "Das Release '{tag}' existiert bereits auf GitHub.",
 
         # ---- GitHub-Tab: Reihenfolge-Sperre (Commit -> Push -> Release) ----
         "msg_release_order_warning_title": "Noch nicht alles gepusht",
@@ -2449,6 +2461,17 @@ plain PKGBUILD fix with no version change.</p>
         "msg_release_created_title": "Release created",
         "msg_release_created_text": "Release '{tag}' was created successfully.\n\n{url}",
         "msg_release_error": "Error creating release:\n{error}",
+        "msg_release_exists_title": "Release already exists",
+        "msg_release_exists_retry": (
+            "A release for the tag '{tag}' already exists on GitHub.\n\n{url}\n\n"
+            "Try again with a different tag?"
+        ),
+        "msg_release_exists_wizard": (
+            "A release for the tag '{tag}' already exists on GitHub.\n\n{url}\n\n"
+            "Yes: this step counts as done and the assistant continues.\n"
+            "No: you can try again with a different tag (or skip the step)."
+        ),
+        "wizard_release_exists_done": "The release '{tag}' already exists on GitHub.",
 
         # ---- GitHub tab: order lock (commit -> push -> release) ----
         "msg_release_order_warning_title": "Not everything pushed yet",
