@@ -646,28 +646,32 @@ PKGBUILD-Fix ohne Versionswechsel.</p>
 
         # ---- Update-Assistent ----
         # ---- Assistent: Neues Projekt ----
-        "newproj_menu_both": "Neues Projekt: GitHub-Repository und AUR-Paket",
+        "newproj_menu_both": "Neues GitHub-Repository und AUR-Paket",
         "newproj_menu_github": "Neues GitHub-Repository erstellen",
         "newproj_menu_aur": "Neues AUR-Paket erstellen",
-        "newproj_title_both": "Neues Projekt (GitHub und AUR)",
+        "newproj_title_both": "Neues GitHub-Repository und AUR-Paket",
         "newproj_title_github": "Neues GitHub-Repository",
         "newproj_title_aur": "Neues AUR-Paket",
+        "newproj_step_connect": "Verbindung zu GitHub",
+        "newproj_target_label": "Es wird angelegt in: {folder}",
         "newproj_step_github": "GitHub-Repository",
         "newproj_step_aur": "AUR-Paket",
         "newproj_step_label": "Schritt {n} von {total}: {title}",
         "newproj_btn_finish": "Fertig",
         "newproj_step_upload": "Release hochladen",
-        "newproj_btn_finish_update": "Weiter zum Update-Assistenten",
+        "newproj_btn_finish_update": "Weiter zu Commit, Release und AUR",
+        "newproj_btn_finish_update_github": "Weiter zu Commit, Push und Release",
+        "newproj_btn_finish_update_aur": "Weiter zu Version und AUR-Push",
         "newproj_up_intro": (
             "Das leere Repository ist angelegt. Kopiere jetzt das aktuelle "
             "Release (alle Projektdateien) in den lokalen Ordner:\n{folder}\n\n"
-            "Danach führt dich der Update-Assistent durch Commit, Push und "
+            "Danach führt dich dieser Assistent durch Commit, Push und "
             "auf Wunsch das Release."
         ),
         "newproj_up_intro_both": (
             "Das leere Repository ist angelegt. Kopiere jetzt das aktuelle "
             "Release (alle Projektdateien) in den lokalen Ordner:\n{folder}\n\n"
-            "Nach dem AUR-Schritt führt dich der Update-Assistent durch "
+            "Nach dem AUR-Schritt führt dich dieser Assistent durch "
             "Commit, Push, Release und die AUR-Aktualisierung."
         ),
         "newproj_up_open_btn": "Ordner öffnen",
@@ -692,7 +696,7 @@ PKGBUILD-Fix ohne Versionswechsel.</p>
         "newproj_up_same_folder": "Quelle und Zielordner sind identisch.",
         "newproj_aur_activated": "Der neue Ordner ist jetzt im Reiter AUR aktiv geladen.",
         "newproj_aur_followup": (
-            "Als Nächstes führt der Update-Assistent Schritt für Schritt "
+            "Als Nächstes führt dieser Assistent Schritt für Schritt "
             "durch: Version setzen und Prüfsummen erzeugen, dann Commit und "
             "Push zum AUR. Dafür muss auf GitHub ein Release mit dem Tag "
             "v{version} existieren."
@@ -763,14 +767,14 @@ PKGBUILD-Fix ohne Versionswechsel.</p>
             "fehlgeschlagen:\n{error}"
         ),
         "menu_tools": "&Assistenten",
-        "menu_assistant_full": "GitHub und AUR (komplettes Update)",
-        "menu_assistant_github": "Nur GitHub",
-        "menu_assistant_aur": "Nur AUR",
+        "menu_assistant_full": "GitHub und AUR update",
+        "menu_assistant_github": "GitHub Update",
+        "menu_assistant_aur": "AUR Update",
         "dlg_assistant_scope_title": "Update-Assistent",
         "dlg_assistant_scope_label": "Was soll aktualisiert werden?",
-        "dlg_assistant_scope_full": "GitHub und AUR (komplettes Update)",
-        "dlg_assistant_scope_github": "Nur GitHub (Commit, Push, optional Release)",
-        "dlg_assistant_scope_aur": "Nur AUR (GitHub ist bereits aktuell)",
+        "dlg_assistant_scope_full": "GitHub und AUR update",
+        "dlg_assistant_scope_github": "GitHub Update",
+        "dlg_assistant_scope_aur": "AUR Update",
         "menu_action_update_assistant": "Update-Assistent...",
         "menu_action_update_assistant_tooltip": (
             "Öffnet einen geführten Dialog, der Schritt für Schritt durch ein "
@@ -964,9 +968,10 @@ PKGBUILD-Fix ohne Versionswechsel.</p>
         "tip_aur_version_run": "Schreibt die neue Version ins PKGBUILD und aktualisiert die Prüfsummen.",
         "tip_aur_commit_msg": "Commit-Nachricht für das AUR-Repository. Vorbelegt mit der neuen Version.",
         "tip_aur_commit_push_run": "Committet die PKGBUILD-Änderung und pusht sie zum AUR.",
+        "tip_newproj_step_connect": "Verbindet mit GitHub, entweder mit der gespeicherten Verbindung oder mit einem neuen Benutzernamen und Token. Ohne Verbindung kann kein Repository angelegt werden.",
         "tip_newproj_step_github": "Legt ein neues, leeres Repository auf GitHub an. Optional wird gleich ein lokaler Ordner erstellt und mit dem Repository verknüpft.",
-        "tip_newproj_step_upload": "Das Repository ist noch leer. Kopiere das aktuelle Release in den lokalen Ordner. Danach übernimmt der Update-Assistent: Commit, Push und optional Release.",
-        "tip_newproj_step_aur": "Legt ein lokales AUR-Paket mit PKGBUILD-Grundgerüst an und lädt den Ordner im Reiter AUR. Danach führt der Update-Assistent durch Version, Prüfsummen und Push.",
+        "tip_newproj_step_upload": "Das Repository ist noch leer. Kopiere das aktuelle Release in den lokalen Ordner. Danach geht es in diesem Assistenten weiter mit Commit, Push und optional Release.",
+        "tip_newproj_step_aur": "Legt ein lokales AUR-Paket mit PKGBUILD-Grundgerüst an und lädt den Ordner im Reiter AUR. Danach führt dieser Assistent durch Version, Prüfsummen und Push.",
         "tip_newproj_browse": "Wählt einen anderen Speicherort.",
         "tip_newproj_gh_name": "Name des neuen Repositorys (Buchstaben, Ziffern, Punkt, Unterstrich, Bindestrich). Auch der Name des lokalen Projektordners.",
         "tip_newproj_gh_desc": "Kurzbeschreibung, auf GitHub unter dem Repository sichtbar. Optional. Dient auch als Vorschlag für die AUR-Beschreibung.",
@@ -1102,6 +1107,11 @@ PKGBUILD-Fix ohne Versionswechsel.</p>
         "msg_connect_error_text": "Fehler bei der Verbindung:\n{error}",
         "msg_repo_name_empty": "Der Repository-Name darf nicht leer sein.",
         "msg_create_error": "Fehler beim Erstellen:\n{error}",
+        "msg_repo_name_exists": "Auf deinem GitHub-Konto gibt es bereits ein Repository mit diesem Namen.\nBitte wähle einen anderen Namen.",
+        "newproj_gh_exists_title": "Repository existiert bereits",
+        "newproj_gh_exists_text": "Auf deinem GitHub-Konto gibt es bereits ein Repository „{name}\".\n\nSoll dieses bestehende Repository verwendet werden? (Ein lokaler Ordner wird dann damit verbunden bzw. geklont, es wird nichts überschrieben.)",
+        "newproj_gh_using_existing": "Bestehendes Repository „{name}\" wird verwendet…",
+        "newproj_gh_exists_hint": "Das Repository „{name}\" existiert bereits. Bitte einen anderen Namen eingeben.",
         "msg_delete_confirm_title": "Repository löschen",
         "msg_delete_confirm_text": "Soll das Repository '{name}' wirklich gelöscht werden?",
         "msg_delete_error": "Fehler beim Löschen:\n{error}",
@@ -1301,6 +1311,12 @@ PKGBUILD-Fix ohne Versionswechsel.</p>
             "Pakets 'pacman-contrib' (z.B. 'sudo pacman -S pacman-contrib')."
         ),
         "err_aur_updpkgsums_failed": "Aktualisieren der Prüfsummen fehlgeschlagen:\n{error}",
+        "err_aur_source_no_url": (
+            "In der PKGBUILD hat der source-Eintrag keine Download-URL:\n{entry}\n\n"
+            "updpkgsums kann daher nichts herunterladen. Die PKGBUILD wurde nicht verändert.\n"
+            "Trage in der PKGBUILD eine URL ein, z.B. (wenn url= auf das GitHub-Repository zeigt):\n"
+            'source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")'
+        ),
         "err_aur_makepkg_missing": (
             "Das Werkzeug 'makepkg' wurde nicht gefunden. Es ist Teil des "
             "Basispakets 'pacman' auf Arch-basierten Systemen."
@@ -1942,28 +1958,32 @@ plain PKGBUILD fix with no version change.</p>
 
         # ---- Update assistant ----
         # ---- Assistant: new project ----
-        "newproj_menu_both": "New project: GitHub repository and AUR package",
+        "newproj_menu_both": "New GitHub repository and AUR package",
         "newproj_menu_github": "Create new GitHub repository",
         "newproj_menu_aur": "Create new AUR package",
-        "newproj_title_both": "New project (GitHub and AUR)",
+        "newproj_title_both": "New GitHub repository and AUR package",
         "newproj_title_github": "New GitHub repository",
         "newproj_title_aur": "New AUR package",
+        "newproj_step_connect": "Connection to GitHub",
+        "newproj_target_label": "Will be created in: {folder}",
         "newproj_step_github": "GitHub repository",
         "newproj_step_aur": "AUR package",
         "newproj_step_label": "Step {n} of {total}: {title}",
         "newproj_btn_finish": "Finish",
         "newproj_step_upload": "Upload release",
-        "newproj_btn_finish_update": "Continue to update assistant",
+        "newproj_btn_finish_update": "Continue to commit, release and AUR",
+        "newproj_btn_finish_update_github": "Continue to commit, push and release",
+        "newproj_btn_finish_update_aur": "Continue to version and AUR push",
         "newproj_up_intro": (
             "The empty repository has been created. Now copy the current "
             "release (all project files) into the local folder:\n{folder}\n\n"
-            "The update assistant then guides you through commit, push and, "
+            "This assistant then guides you through commit, push and, "
             "if you like, the release."
         ),
         "newproj_up_intro_both": (
             "The empty repository has been created. Now copy the current "
             "release (all project files) into the local folder:\n{folder}\n\n"
-            "After the AUR step, the update assistant guides you through "
+            "After the AUR step, this assistant guides you through "
             "commit, push, release and the AUR update."
         ),
         "newproj_up_open_btn": "Open folder",
@@ -1988,7 +2008,7 @@ plain PKGBUILD fix with no version change.</p>
         "newproj_up_same_folder": "Source and target folder are identical.",
         "newproj_aur_activated": "The new folder is now loaded and active in the AUR tab.",
         "newproj_aur_followup": (
-            "Next, the update assistant guides you step by step: set the "
+            "Next, this assistant guides you step by step: set the "
             "version and generate checksums, then commit and push to the "
             "AUR. This requires a GitHub release with the tag v{version}."
         ),
@@ -2058,14 +2078,14 @@ plain PKGBUILD fix with no version change.</p>
             "failed:\n{error}"
         ),
         "menu_tools": "&Assistants",
-        "menu_assistant_full": "GitHub and AUR (complete update)",
-        "menu_assistant_github": "GitHub only",
-        "menu_assistant_aur": "AUR only",
+        "menu_assistant_full": "GitHub and AUR update",
+        "menu_assistant_github": "GitHub update",
+        "menu_assistant_aur": "AUR update",
         "dlg_assistant_scope_title": "Update assistant",
         "dlg_assistant_scope_label": "What should be updated?",
-        "dlg_assistant_scope_full": "GitHub and AUR (complete update)",
-        "dlg_assistant_scope_github": "GitHub only (commit, push, optional release)",
-        "dlg_assistant_scope_aur": "AUR only (GitHub is already up to date)",
+        "dlg_assistant_scope_full": "GitHub and AUR update",
+        "dlg_assistant_scope_github": "GitHub update",
+        "dlg_assistant_scope_aur": "AUR update",
         "menu_action_update_assistant": "Update assistant...",
         "menu_action_update_assistant_tooltip": (
             "Opens a guided dialog that walks you through a complete update "
@@ -2256,9 +2276,10 @@ plain PKGBUILD fix with no version change.</p>
         "tip_aur_version_run": "Writes the new version into the PKGBUILD and updates the checksums.",
         "tip_aur_commit_msg": "Commit message for the AUR repository. Prefilled with the new version.",
         "tip_aur_commit_push_run": "Commits the PKGBUILD change and pushes it to the AUR.",
+        "tip_newproj_step_connect": "Connects to GitHub, either with the saved connection or with a new username and token. Without a connection no repository can be created.",
         "tip_newproj_step_github": "Creates a new, empty repository on GitHub. Optionally a local folder is created and linked to the repository right away.",
-        "tip_newproj_step_upload": "The repository is still empty. Copy the current release into the local folder. The update assistant then takes over: commit, push and optionally a release.",
-        "tip_newproj_step_aur": "Creates a local AUR package with a PKGBUILD skeleton and loads the folder in the AUR tab. The update assistant then guides you through version, checksums and push.",
+        "tip_newproj_step_upload": "The repository is still empty. Copy the current release into the local folder. This assistant then continues with commit, push and optionally a release.",
+        "tip_newproj_step_aur": "Creates a local AUR package with a PKGBUILD skeleton and loads the folder in the AUR tab. This assistant then guides you through version, checksums and push.",
         "tip_newproj_browse": "Chooses a different location.",
         "tip_newproj_gh_name": "Name of the new repository (letters, digits, dot, underscore, hyphen). Also the name of the local project folder.",
         "tip_newproj_gh_desc": "Short description shown on GitHub below the repository. Optional. Also used as a suggestion for the AUR description.",
@@ -2394,6 +2415,11 @@ plain PKGBUILD fix with no version change.</p>
         "msg_connect_error_text": "Connection error:\n{error}",
         "msg_repo_name_empty": "The repository name must not be empty.",
         "msg_create_error": "Error during creation:\n{error}",
+        "msg_repo_name_exists": "A repository with this name already exists on your GitHub account.\nPlease choose a different name.",
+        "newproj_gh_exists_title": "Repository already exists",
+        "newproj_gh_exists_text": "Your GitHub account already has a repository \"{name}\".\n\nUse this existing repository? (A local folder will be connected to it or cloned; nothing is overwritten.)",
+        "newproj_gh_using_existing": "Using existing repository \"{name}\"…",
+        "newproj_gh_exists_hint": "The repository \"{name}\" already exists. Please enter a different name.",
         "msg_delete_confirm_title": "Delete repository",
         "msg_delete_confirm_text": "Do you really want to delete the repository '{name}'?",
         "msg_delete_error": "Error during deletion:\n{error}",
@@ -2591,6 +2617,12 @@ plain PKGBUILD fix with no version change.</p>
             "'pacman-contrib' package (e.g. 'sudo pacman -S pacman-contrib')."
         ),
         "err_aur_updpkgsums_failed": "Updating checksums failed:\n{error}",
+        "err_aur_source_no_url": (
+            "The source entry in the PKGBUILD has no download URL:\n{entry}\n\n"
+            "updpkgsums cannot download anything. The PKGBUILD was not modified.\n"
+            "Add a URL in the PKGBUILD, e.g. (if url= points to the GitHub repository):\n"
+            'source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")'
+        ),
         "err_aur_makepkg_missing": (
             "The 'makepkg' tool was not found. It is part of the base "
             "'pacman' package on Arch-based systems."
