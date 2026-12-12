@@ -743,6 +743,9 @@ PKGBUILD-Fix ohne Versionswechsel.</p>
         ),
         "newproj_aur_create_btn": "AUR-Paket anlegen",
         "newproj_aur_creating": "AUR-Paket „{pkgname}\" wird angelegt…",
+        "newproj_aur_cloned": "Ordner per git clone von aur.archlinux.org angelegt (origin gesetzt).",
+        "newproj_aur_clone_failed": "git clone war nicht möglich, der Ordner wurde stattdessen lokal mit git init angelegt und origin gesetzt.\nGrund: {error}",
+        "newproj_aur_existing": "Das Paket existiert bereits im AUR: das vorhandene Repository wurde geklont, die PKGBUILD nicht überschrieben.",
         "newproj_aur_name_taken": "Der Paketname „{pkgname}\" ist im AUR bereits vergeben.",
         "newproj_aur_push_confirm_title": "Zum AUR hochladen?",
         "newproj_aur_push_confirm_text": (
@@ -1272,6 +1275,37 @@ PKGBUILD-Fix ohne Versionswechsel.</p>
             "GitHub hat keine Rückmeldung zum Push gesendet. "
             "Es kann nicht bestätigt werden, dass die Änderungen "
             "übertragen wurden."
+        ),
+        "err_aur_srcinfo_stale": (
+            "Die .SRCINFO ist veraltet: sie enthält den Namen „{srcinfo}\", "
+            "das AUR-Repository heisst aber „{repo}\" (die PKGBUILD passt).\n"
+            "Neu erzeugen im Paketordner: makepkg --printsrcinfo > .SRCINFO\n\n"
+            "Fehler beim automatischen Erzeugen: {error}"
+        ),
+        "msg_aur_name_mismatch_title": "Paketname passt nicht zum AUR-Repository",
+        "msg_aur_name_mismatch_text": (
+            "Die PKGBUILD heisst „{pkgbase}\", das AUR-Repository (origin) "
+            "aber „{repo}\". Das AUR lehnt solche Pushes ab.\n\n"
+            "Wie soll es weitergehen?"
+        ),
+        "btn_aur_fix_origin": "Repository auf „{pkgbase}\" umstellen",
+        "btn_aur_fix_pkgname": "pkgname in PKGBUILD auf „{repo}\" ändern",
+        "err_aur_pkgbase_mismatch": (
+            "Paketname und AUR-Repository passen nicht zusammen:\n"
+            "PKGBUILD/.SRCINFO: {pkgbase}\n"
+            "AUR-Repository (origin): {repo}\n\n"
+            "Das AUR akzeptiert nur Pakete, deren Name dem Repository-Namen "
+            "entspricht. Entweder in der PKGBUILD pkgname auf „{repo}\" "
+            "ändern - oder das Paket als „{pkgbase}\" neu anlegen "
+            "(origin: ssh://aur@aur.archlinux.org/{pkgbase}.git). Bei "
+            "-git-Paketen muss auch das Repository auf -git enden."
+        ),
+        "err_aur_push_rejected": (
+            "Das AUR hat den Push abgelehnt:\n{summaries}\n\n"
+            "Häufige Ursachen: Die .SRCINFO fehlt oder passt nicht zur PKGBUILD "
+            "(neu erzeugen mit 'makepkg --printsrcinfo > .SRCINFO'), der "
+            "Paketname im Repository stimmt nicht mit pkgname/pkgbase überein, "
+            "oder im Commit stehen unzulässige Dateien."
         ),
         "err_push_rejected": (
             "GitHub hat den Push abgelehnt:\n{summaries}\n\n"
@@ -2066,6 +2100,9 @@ plain PKGBUILD fix with no version change.</p>
         ),
         "newproj_aur_create_btn": "Create AUR package",
         "newproj_aur_creating": "Creating AUR package \"{pkgname}\"…",
+        "newproj_aur_cloned": "Folder created via git clone from aur.archlinux.org (origin set).",
+        "newproj_aur_clone_failed": "git clone was not possible; the folder was created locally with git init and origin was set instead.\nReason: {error}",
+        "newproj_aur_existing": "The package already exists in the AUR: the existing repository was cloned and the PKGBUILD was not overwritten.",
         "newproj_aur_name_taken": "The package name \"{pkgname}\" is already taken in the AUR.",
         "newproj_aur_push_confirm_title": "Upload to the AUR?",
         "newproj_aur_push_confirm_text": (
@@ -2589,6 +2626,37 @@ plain PKGBUILD fix with no version change.</p>
             "GitHub did not return any feedback for the push. "
             "It cannot be confirmed that the changes were "
             "transferred."
+        ),
+        "err_aur_srcinfo_stale": (
+            "The .SRCINFO is outdated: it contains the name \"{srcinfo}\", "
+            "but the AUR repository is called \"{repo}\" (the PKGBUILD matches).\n"
+            "Regenerate it in the package folder: makepkg --printsrcinfo > .SRCINFO\n\n"
+            "Error while generating it automatically: {error}"
+        ),
+        "msg_aur_name_mismatch_title": "Package name does not match the AUR repository",
+        "msg_aur_name_mismatch_text": (
+            "The PKGBUILD is called \"{pkgbase}\", but the AUR repository "
+            "(origin) is \"{repo}\". The AUR rejects such pushes.\n\n"
+            "How do you want to continue?"
+        ),
+        "btn_aur_fix_origin": "Switch repository to \"{pkgbase}\"",
+        "btn_aur_fix_pkgname": "Change pkgname in PKGBUILD to \"{repo}\"",
+        "err_aur_pkgbase_mismatch": (
+            "Package name and AUR repository do not match:\n"
+            "PKGBUILD/.SRCINFO: {pkgbase}\n"
+            "AUR repository (origin): {repo}\n\n"
+            "The AUR only accepts packages whose name equals the repository "
+            "name. Either change pkgname in the PKGBUILD to \"{repo}\" - or "
+            "create the package as \"{pkgbase}\" instead (origin: "
+            "ssh://aur@aur.archlinux.org/{pkgbase}.git). For -git packages "
+            "the repository must also end in -git."
+        ),
+        "err_aur_push_rejected": (
+            "The AUR rejected the push:\n{summaries}\n\n"
+            "Common causes: .SRCINFO is missing or does not match the PKGBUILD "
+            "(regenerate with 'makepkg --printsrcinfo > .SRCINFO'), the "
+            "repository name does not match pkgname/pkgbase, or the commit "
+            "contains disallowed files."
         ),
         "err_push_rejected": (
             "GitHub rejected the push:\n{summaries}\n\n"

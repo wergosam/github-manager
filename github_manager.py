@@ -2218,6 +2218,143 @@ def _init_repo_with_branch(folder, branch):
         return repo
 
 
+def aur_regen_srcinfo(folder):
+    """Erzeugt .SRCINFO aus der PKGBUILD neu. Gibt '' bei Erfolg zurück,
+    sonst eine Fehlerbeschreibung (makepkg fehlt oder meldet einen Fehler)."""
+    if not os.path.isfile(os.path.join(folder, "PKGBUILD")):
+        return ""
+    if not shutil.which("makepkg"):
+        return "makepkg nicht gefunden"
+    try:
+        out = subprocess.run(["makepkg", "--printsrcinfo"], cwd=folder,
+                             check=True, capture_output=True, text=True)
+        with open(os.path.join(folder, ".SRCINFO"), "w", encoding="utf-8") as f:
+            f.write(out.stdout)
+        return ""
+    except subprocess.CalledProcessError as e:
+        return (e.stderr or e.stdout or str(e)).strip()
+    except Exception as e:
+        return str(e)
+
+
+def aur_check_pkgbase(repo, srcinfo_error=""):
+    """Prüft vor dem Push, ob der Paketname (pkgbase, sonst pkgname) in
+    PKGBUILD und .SRCINFO zum Namen des AUR-Repositorys (origin-URL) passt.
+    Der AUR-Hook lehnt sonst mit 'invalid pkgbase: X, expected Y' ab - dann
+    wäre schon ein Commit entstanden, der nicht gepusht werden kann."""
+    folder = repo.working_tree_dir
+    if not repo.remotes:
+        return
+    url = next(iter(repo.remotes.origin.urls), "")
+    remote_name = os.path.basename(url.rstrip("/"))
+    if remote_name.endswith(".git"):
+        remote_name = remote_name[:-4]
+
+    def read(name):
+        path = os.path.join(folder, name)
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8", errors="replace") as f:
+                return f.read()
+        return ""
+
+    pb_text, si_text = read("PKGBUILD"), read(".SRCINFO")
+    pb_name = si_name = ""
+    if pb_text:
+        m = (re.search(r"^pkgbase=['\"]?([^\s'\")]+)", pb_text, re.M)
+             or re.search(r"^pkgname=['\"]?([^\s'\"(]+)", pb_text, re.M))
+        pb_name = m.group(1) if m else ""
+        if "$" in pb_name:
+            pb_name = ""   # Name aus Variablen zusammengesetzt: nur .SRCINFO zählt
+    if si_text:
+        m = re.search(r"^pkgbase\s*=\s*(\S+)", si_text, re.M)
+        si_name = m.group(1) if m else ""
+    if not remote_name:
+        return
+    if pb_name and pb_name != remote_name:
+        raise RuntimeError(tr("err_aur_pkgbase_mismatch", pkgbase=pb_name, repo=remote_name))
+    if si_name and si_name != remote_name:
+        # PKGBUILD passt, aber die .SRCINFO ist veraltet (z.B. nach einer
+        # Namensänderung) und konnte nicht neu erzeugt werden.
+        raise RuntimeError(tr("err_aur_srcinfo_stale", srcinfo=si_name, repo=remote_name,
+                              error=srcinfo_error or "-"))
+
+
+def aur_has_unpushed_commits(repo):
+    """True, wenn lokale Commits existieren, die noch nicht im AUR liegen
+    (Branch ohne Upstream oder dem Upstream voraus)."""
+    try:
+        if not repo.head.is_valid():
+            return False
+        branch = repo.active_branch
+        tracking = branch.tracking_branch()
+        if tracking is None or not tracking.is_valid():
+            return True
+        return int(repo.git.rev_list("--count", f"{tracking.name}..HEAD")) > 0
+    except Exception:
+        return False
+
+
+def aur_push(repo, origin):
+    """Pusht den aktuellen Stand zum AUR. Das AUR akzeptiert nur 'master'.
+    Hat der lokale Branch noch keinen Upstream (frisch angelegtes Paket),
+    wird er beim ersten Push explizit auf origin/master gesetzt - sonst
+    bricht 'git push' mit 'has no upstream branch' ab.
+
+    Läuft über das git-Kommando selbst, damit die Meldungen des AUR-Servers
+    ('remote: error: ...', z.B. warum ein Hook den Push ablehnt) erhalten
+    bleiben. Wirft RuntimeError mit dieser Ausgabe, wenn der Push scheitert."""
+    try:
+        has_upstream = repo.active_branch.tracking_branch() is not None
+    except Exception:
+        has_upstream = False
+    args = ["origin"] if has_upstream else ["-u", "origin", "HEAD:refs/heads/master"]
+    ssh_cmd = "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
+    with repo.git.custom_environment(GIT_SSH_COMMAND=ssh_cmd, GIT_TERMINAL_PROMPT="0"):
+        status, out, err = repo.git.push(*args, with_extended_output=True,
+                                         with_exceptions=False)
+    if status != 0:
+        detail = "\n".join(x for x in (str(err).strip(), str(out).strip()) if x)
+        raise RuntimeError(tr("err_aur_push_rejected", summaries=detail))
+    return True
+
+
+def aur_remote_url(pkgname):
+    return f"ssh://aur@aur.archlinux.org/{pkgname}.git"
+
+
+def prepare_aur_repo(folder, pkgname):
+    """Legt den lokalen AUR-Ordner an - wie die AUR-Anleitung es vorsieht:
+    zuerst 'git clone ssh://aur@aur.archlinux.org/<paket>.git <ordner>'
+    (legt den Ordner an, setzt origin und - bei neuem Paket - ein leeres
+    Repository mit Branch master). Schlägt der Clone fehl (kein SSH-Schlüssel,
+    kein Netz), wird der Ordner lokal mit 'git init' + origin angelegt.
+
+    Gibt (repo, cloned, clone_error) zurück."""
+    url = aur_remote_url(pkgname)
+    clone_error = ""
+    env = dict(os.environ)
+    env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    try:
+        proc = subprocess.run(["git", "clone", url, folder], env=env,
+                              capture_output=True, text=True, timeout=60)
+        if proc.returncode == 0 and os.path.isdir(os.path.join(folder, ".git")):
+            repo = Repo(folder)
+            if not repo.head.is_valid():
+                # leeres (neues) AUR-Repository: AUR akzeptiert nur 'master'
+                repo.git.symbolic_ref("HEAD", "refs/heads/master")
+            return repo, True, ""
+        clone_error = (proc.stderr or proc.stdout or "").strip()
+    except Exception as e:
+        clone_error = str(e)
+    # Fallback: lokal initialisieren
+    os.makedirs(folder, exist_ok=True)
+    repo = _init_repo_with_branch(folder, "master")
+    if "origin" not in [r.name for r in repo.remotes]:
+        repo.create_remote("origin", url)
+    return repo, False, clone_error
+
+
 class NewProjectAssistantDialog(QDialog):
     """Geführter Assistent zum Anlegen eines neuen Projekts.
 
@@ -2318,7 +2455,7 @@ class NewProjectAssistantDialog(QDialog):
 
     def _ensure_location(self, location):
         """Legt den vorausgewählten Speicherort bei Bedarf an (der Vorschlag
-        ~/GitHub bzw. ~/AUR existiert beim ersten Mal womöglich noch nicht)."""
+        ~/GitHub bzw. ~/aur existiert beim ersten Mal womöglich noch nicht)."""
         if not location:
             QMessageBox.warning(self, tr("msg_error_title"), tr("newproj_location_missing"))
             return False
@@ -3163,7 +3300,7 @@ class NewProjectAssistantDialog(QDialog):
 
     def _do_create_aur(self, data):
         pkgname = data["pkgname"]
-        # 1. Ist der Paketname im AUR noch frei? (Netzwerkfehler -> ignorieren)
+        # 1. Ist der Paketname im AUR schon vergeben? (Netzwerkfehler -> ignorieren)
         taken = False
         try:
             rpc = "https://aur.archlinux.org/rpc/v5/info?arg%5B%5D=" + urllib.parse.quote(pkgname)
@@ -3171,15 +3308,17 @@ class NewProjectAssistantDialog(QDialog):
                 taken = json.loads(resp.read().decode("utf-8")).get("resultcount", 0) > 0
         except Exception:
             pass
-        if taken:
-            raise RuntimeError(tr("newproj_aur_name_taken", pkgname=pkgname))
 
-        # 2. Ordner, PKGBUILD, lokales Repo (AUR akzeptiert nur 'master')
-        os.makedirs(data["folder"], exist_ok=True)
-        with open(os.path.join(data["folder"], "PKGBUILD"), "w", encoding="utf-8") as f:
-            f.write(build_pkgbuild_template(data))
-        local = _init_repo_with_branch(data["folder"], "master")
-        local.create_remote("origin", f"ssh://aur@aur.archlinux.org/{pkgname}.git")
+        # 2. Ordner anlegen und initialisieren: git clone ssh://aur@.../<paket>.git
+        #    (Fallback: git init + origin), danach PKGBUILD schreiben
+        local, cloned, clone_error = prepare_aur_repo(data["folder"], pkgname)
+        pkgbuild = os.path.join(data["folder"], "PKGBUILD")
+        existing = os.path.isfile(pkgbuild)
+        if not existing:
+            with open(pkgbuild, "w", encoding="utf-8") as f:
+                f.write(build_pkgbuild_template(data))
+        elif taken:
+            data["push"] = False   # bestehendes AUR-Paket nicht überschreiben
 
         # 3. .SRCINFO (best effort, braucht makepkg)
         srcinfo_ok = False
@@ -3193,7 +3332,9 @@ class NewProjectAssistantDialog(QDialog):
             pass
 
         result = {"pkgname": pkgname, "pkgver": data["pkgver"], "folder": data["folder"],
-                  "srcinfo": srcinfo_ok, "pushed": False, "warning": ""}
+                  "srcinfo": srcinfo_ok, "pushed": False, "warning": "",
+                  "cloned": cloned, "clone_error": clone_error,
+                  "existing": existing and taken}
 
         # 4. Optional: erster Commit + Push (legt das Paket im AUR an)
         if data["push"]:
@@ -3221,6 +3362,12 @@ class NewProjectAssistantDialog(QDialog):
             activated = False
         if activated:
             lines.append(tr("newproj_aur_activated"))
+        if result.get("cloned"):
+            lines.append(tr("newproj_aur_cloned"))
+        else:
+            lines.append(tr("newproj_aur_clone_failed", error=result.get("clone_error", "")))
+        if result.get("existing"):
+            lines.append(tr("newproj_aur_existing"))
         if result["pushed"]:
             lines.append(tr("newproj_aur_done_pushed", pkgname=result["pkgname"]))
         else:
@@ -4030,14 +4177,20 @@ class MainWindow(QMainWindow):
         Gegenstück zum GitHub-Standardordner. 'aur_default_folder' kann
         entweder dieser Ordner selbst sein (nach 'Neues AUR-Paket') oder ein
         Paketordner (nach 'Ordner wählen'); im zweiten Fall zählt dessen
-        Elternordner. Ist noch nichts bekannt, gilt ~/AUR (so wie ~/GitHub
+        Elternordner. Ist noch nichts bekannt, gilt ~/aur (so wie ~/GitHub
         beim GitHub-Standardordner)."""
         cand = self.aur_default_folder
         if cand and os.path.isdir(cand):
             if os.path.isfile(os.path.join(cand, "PKGBUILD")):
                 cand = os.path.dirname(cand)
             return cand
-        return os.path.join(os.path.expanduser("~"), "AUR")
+        # Standard ist ~/aur (klein geschrieben); ein vorhandenes ~/AUR
+        # wird weiter verwendet, aber nur, wenn es kein ~/aur gibt.
+        home = os.path.expanduser("~")
+        for name in ("aur", "AUR"):
+            if os.path.isdir(os.path.join(home, name)):
+                return os.path.join(home, name)
+        return os.path.join(home, "aur")
 
     def _aur_dialog_start_dir(self):
         """Startordner für AUR-Ordnerdialoge: der Paketordner zum gewählten
@@ -5200,6 +5353,10 @@ class MainWindow(QMainWindow):
     def _on_commit_error(self, error_msg):
         self.commit_btn.setEnabled(True)
         self.status_bar.showMessage(tr("status_commit_failed"))
+        if self._assistant_depth:
+            # Im Assistenten zeigt der jeweilige Schritt die Meldung selbst
+            # (sonst käme sie doppelt, einmal davor und einmal dahinter).
+            return
         QMessageBox.critical(self, tr("msg_error_title"), tr("msg_commit_error", error=error_msg))
 
     def on_push(self):
@@ -5401,6 +5558,10 @@ class MainWindow(QMainWindow):
     def _on_push_error(self, error_msg):
         self.push_btn.setEnabled(True)
         self.status_bar.showMessage(tr("status_push_failed"))
+        if self._assistant_depth:
+            # Im Assistenten zeigt der jeweilige Schritt die Meldung selbst
+            # (sonst käme sie doppelt, einmal davor und einmal dahinter).
+            return
         if "non-fast-forward" in error_msg or "rejected" in error_msg.lower():
             reply = QMessageBox.critical(
                 self,
@@ -5700,13 +5861,13 @@ class MainWindow(QMainWindow):
         self.aur_worker.start()
 
     def _create_new_aur_package(self, data):
-        os.makedirs(data["folder"], exist_ok=True)
+        repo, cloned, clone_error = prepare_aur_repo(data["folder"], data["pkgname"])
         pkgbuild_path = os.path.join(data["folder"], "PKGBUILD")
-        with open(pkgbuild_path, "w", encoding="utf-8") as f:
-            f.write(build_pkgbuild_template(data))
-
-        repo = Repo.init(data["folder"])
-        repo.create_remote("origin", f"ssh://aur@aur.archlinux.org/{data['pkgname']}.git")
+        if not os.path.isfile(pkgbuild_path):
+            with open(pkgbuild_path, "w", encoding="utf-8") as f:
+                f.write(build_pkgbuild_template(data))
+        data["cloned"] = cloned
+        data["clone_error"] = clone_error
         return data
 
     def _on_new_aur_package_finished(self, data):
@@ -5836,7 +5997,69 @@ class MainWindow(QMainWindow):
     def _on_aur_update_error(self, error_msg):
         self.aur_update_btn.setEnabled(True)
         self.status_bar.showMessage(tr("status_aur_update_failed"))
+        if self._assistant_depth:
+            # Im Assistenten zeigt der jeweilige Schritt die Meldung selbst
+            # (sonst käme sie doppelt, einmal davor und einmal dahinter).
+            return
         QMessageBox.critical(self, tr("msg_error_title"), tr("msg_aur_update_error", error=error_msg))
+
+    def _aur_resolve_name_mismatch(self):
+        """Passt der Paketname in der PKGBUILD nicht zum AUR-Repository
+        (origin), bietet das Programm die beiden Lösungen direkt an, statt
+        den Push vom AUR-Hook ablehnen zu lassen. Gibt True zurück, wenn
+        weitergemacht werden kann."""
+        repo = self.aur_repo_obj
+        if repo is None or not repo.remotes:
+            return True
+        folder = repo.working_tree_dir
+        pkgbuild = os.path.join(folder, "PKGBUILD")
+        if not os.path.isfile(pkgbuild):
+            return True
+        with open(pkgbuild, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        m = (re.search(r"^pkgbase=['\"]?([^\s'\")]+)", text, re.M)
+             or re.search(r"^pkgname=['\"]?([^\s'\"(]+)", text, re.M))
+        if not m:
+            return True
+        pb_name = m.group(1)
+        if "$" in pb_name:
+            return True   # Name aus Variablen zusammengesetzt: nicht prüfbar
+        url = next(iter(repo.remotes.origin.urls), "")
+        remote_name = os.path.basename(url.rstrip("/"))
+        if remote_name.endswith(".git"):
+            remote_name = remote_name[:-4]
+        if not remote_name or pb_name == remote_name:
+            return True
+
+        box = QMessageBox(QApplication.activeWindow() or self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(tr("msg_aur_name_mismatch_title"))
+        box.setText(tr("msg_aur_name_mismatch_text", pkgbase=pb_name, repo=remote_name))
+        btn_origin = box.addButton(tr("btn_aur_fix_origin", pkgbase=pb_name),
+                                   QMessageBox.ButtonRole.AcceptRole)
+        btn_pkgname = box.addButton(tr("btn_aur_fix_pkgname", repo=remote_name),
+                                    QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        clicked = box.clickedButton()
+        try:
+            if clicked is btn_origin:
+                repo.remotes.origin.set_url(f"ssh://aur@aur.archlinux.org/{pb_name}.git")
+                return True
+            if clicked is btn_pkgname:
+                new = re.sub(r"^(pkgname=)(['\"]?)[^\s'\")]+(['\"]?)",
+                             lambda mm: f"{mm.group(1)}{mm.group(2)}{remote_name}{mm.group(3)}",
+                             text, count=1, flags=re.M)
+                if re.search(r"^pkgbase=", new, re.M):
+                    new = re.sub(r"^(pkgbase=)(['\"]?)[^\s'\")]+(['\"]?)",
+                                 lambda mm: f"{mm.group(1)}{mm.group(2)}{remote_name}{mm.group(3)}",
+                                 new, count=1, flags=re.M)
+                with open(pkgbuild, "w", encoding="utf-8") as f:
+                    f.write(new)
+                return True
+        except Exception as e:
+            QMessageBox.critical(self, tr("msg_error_title"), str(e))
+        return False
 
     def on_aur_commit_push(self):
         if not self.aur_repo_obj:
@@ -5847,6 +6070,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, tr("msg_error_title"), tr("msg_commit_msg_required"))
             return
         if not self._guard_aur_push_order():
+            return
+        if not self._aur_resolve_name_mismatch():
             return
 
         self.status_bar.showMessage(tr("status_aur_pushing"))
@@ -5861,36 +6086,29 @@ class MainWindow(QMainWindow):
             # ein AUR-Arbeitsordner enthält nach 'makepkg' häufig zusätzlich
             # Build-Artefakte (pkg/, src/, *.pkg.tar.zst), die keinesfalls
             # ins AUR-Git-Repo gehören.
+            # .SRCINFO aus der aktuellen PKGBUILD neu erzeugen: der AUR-Hook
+            # lehnt den Push ab, wenn sie fehlt oder nicht zur PKGBUILD passt.
+            srcinfo_error = aur_regen_srcinfo(repo.working_tree_dir)
+            aur_check_pkgbase(repo, srcinfo_error)
             repo.git.add(["PKGBUILD", ".SRCINFO"])
             status_output = repo.git.status(porcelain=True)
             staged_lines = [
                 line for line in status_output.splitlines()
                 if line and line[0] != ' ' and line[0] != '?'
             ]
-            if not staged_lines:
+            if staged_lines:
+                repo.index.commit(msg)
+            elif not aur_has_unpushed_commits(repo):
                 raise RuntimeError(tr("err_no_changes_to_commit"))
-
-            repo.index.commit(msg)
+            # Sonst gibt es nichts Neues zu committen, aber lokale Commits sind
+            # noch nicht im AUR (z.B. ein früherer Push wurde abgelehnt):
+            # dann wird nur noch gepusht.
 
             if not repo.remotes:
                 raise RuntimeError(tr("err_aur_no_remote"))
 
             origin = repo.remotes.origin
-            push_infos = origin.push()
-            if not push_infos:
-                raise RuntimeError(tr("err_push_no_feedback"))
-
-            error_flags = (
-                git.PushInfo.ERROR
-                | git.PushInfo.REJECTED
-                | git.PushInfo.REMOTE_REJECTED
-                | git.PushInfo.REMOTE_FAILURE
-            )
-            error_summaries = [
-                info.summary.strip() for info in push_infos if info.flags & error_flags
-            ]
-            if error_summaries:
-                raise RuntimeError(tr("err_push_rejected", summaries="\n".join(error_summaries)))
+            aur_push(repo, origin)
             return True
 
         self.aur_worker = GithubWorker(do_commit_push)
@@ -5913,7 +6131,8 @@ class MainWindow(QMainWindow):
     def _on_aur_push_error(self, error_msg):
         self.aur_commit_push_btn.setEnabled(True)
         self.status_bar.showMessage(tr("status_aur_push_failed"))
-        QMessageBox.critical(self, tr("msg_error_title"), tr("msg_aur_push_error", error=error_msg))
+        if not self._assistant_depth:
+            QMessageBox.critical(self, tr("msg_error_title"), tr("msg_aur_push_error", error=error_msg))
         self.on_aur_check_status()
 
     # ------------------------------------------------------------------
@@ -6165,6 +6384,8 @@ class MainWindow(QMainWindow):
             return
         if not self._guard_aur_push_order():
             return
+        if not self._aur_resolve_name_mismatch():
+            return
         self.status_bar.showMessage(tr("status_aur_pushing"))
         self.aur_commit_push_btn.setEnabled(False)
         self.aur_check_status_btn.setEnabled(False)
@@ -6175,21 +6396,9 @@ class MainWindow(QMainWindow):
         def do_push():
             if not repo.remotes:
                 raise RuntimeError(tr("err_aur_no_remote"))
+            aur_check_pkgbase(repo)
             origin = repo.remotes.origin
-            push_infos = origin.push()
-            if not push_infos:
-                raise RuntimeError(tr("err_push_no_feedback"))
-            error_flags = (
-                git.PushInfo.ERROR
-                | git.PushInfo.REJECTED
-                | git.PushInfo.REMOTE_REJECTED
-                | git.PushInfo.REMOTE_FAILURE
-            )
-            error_summaries = [
-                info.summary.strip() for info in push_infos if info.flags & error_flags
-            ]
-            if error_summaries:
-                raise RuntimeError(tr("err_push_rejected", summaries="\n".join(error_summaries)))
+            aur_push(repo, origin)
             return True
 
         self.aur_worker = GithubWorker(do_push)
